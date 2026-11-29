@@ -403,9 +403,15 @@ def scan(
     if sources:
         wanted = {s.strip().lower() for s in sources.split(",") if s.strip()}
         targets = [t for t in targets if (t.ats or "").lower() in wanted]
+    paused = sum(t.paused for t in targets)
+    targets = [t for t in targets if not t.paused]
     if not targets:
-        console.print("[yellow]No companies configured.[/]")
+        console.print(
+            "[yellow]No companies to scan[/]" + (f" ({paused} paused)." if paused else ".")
+        )
         raise typer.Exit(1)
+    if paused:
+        console.print(f"[dim]Skipping {paused} paused targets (paused: true in {companies}).[/]")
 
     db.init_db()
     console.print(
@@ -428,7 +434,13 @@ def scan(
             progress.advance(task)
 
         result = asyncio.run(
-            pipeline.run_scan(targets, dry_run=dry_run, sweep_unseen=not sources, on_progress=tick)
+            pipeline.run_scan(
+                targets,
+                dry_run=dry_run,
+                sweep_unseen=not sources,
+                profile=load_profile(PROFILE_YAML) if PROFILE_YAML.exists() else None,
+                on_progress=tick,
+            )
         )
 
     _close_run(run_id, jobs_seen=result.jobs_seen, jobs_new=result.jobs_new, errors=result.errors)
@@ -481,10 +493,52 @@ def score(
     console.print(table)
     console.print(
         f"[bold]{summary['scored']}[/] scored · "
-        f"[yellow]{summary['disqualified']}[/] hard-zeroed (excluded title or too many years)"
+        f"[yellow]{summary['disqualified']}[/] hard-zeroed "
+        "(excluded title, too many years, a language or a clearance; see `jobhunter audit`)"
     )
 
     console.print(f"\nNext: [bold]jobhunter list --min-score {profile.min_score}[/]")
+
+
+@app.command()
+def audit(
+    profile_path: Path = typer.Option(PROFILE_YAML, "--profile", help="Profile YAML."),
+    examples: int = typer.Option(3, "--examples", help="Best zeroed postings to show per rule."),
+) -> None:
+    """What each hard rule zeroed, and what it cost. Writes nothing.
+
+    Every zeroed posting is re-scored with the hard rules off. "Would pass" is
+    how many of them would otherwise reach min_score: those are what a rule
+    actually keeps out of your shortlist, and the ones worth reading.
+    """
+    _require(profile_path, "it defines the rules being audited")
+    profile = load_profile(profile_path)
+    db.init_db()
+    audits = pipeline.run_filter_audit(profile, examples=examples)
+
+    table = Table(title="Hard rules, by what they cost", header_style="bold")
+    table.add_column("Rule")
+    table.add_column("Zeroed", justify="right")
+    table.add_column(f"Would pass (≥{profile.min_score})", justify="right")
+    table.add_column("Best of what it zeroed")
+    for a in audits:
+        best = "\n".join(
+            f"{score:>3}  {title[:48]} — {company[:24]}" for score, title, company in a.examples
+        )
+        table.add_row(a.rule, str(a.zeroed), str(a.would_pass), best)
+    console.print(table)
+
+    fired = {a.rule for a in audits}
+    idle = [k for k in profile.exclude_keywords if f"exclude_keyword:{k}" not in fired]
+    if idle:
+        console.print(
+            f"[dim]Exclude keywords that decided nothing (unmatched, or always beaten by an "
+            f"earlier one): {', '.join(idle)}[/]"
+        )
+    console.print(
+        f"[bold]{sum(a.zeroed for a in audits)}[/] zeroed · "
+        f"[yellow]{sum(a.would_pass for a in audits)}[/] of them would otherwise pass"
+    )
 
 
 @app.command()
@@ -680,6 +734,12 @@ def export(
     location: list[str] = typer.Option(
         None, "--location", help="Only jobs here, or remote. Repeatable."
     ),
+    reachable: bool = typer.Option(
+        False, "--reachable", help="Only jobs in profile.yaml's locations (the scorer's gate)."
+    ),
+    collapse: bool = typer.Option(
+        False, "--collapse", help="One row per company and role, with a count and the other places."
+    ),
     to_sheets: bool = typer.Option(
         False, "--to-sheets", help="Also upload the file to Google Drive as a Sheet."
     ),
@@ -688,13 +748,21 @@ def export(
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report the row count, write nothing."),
 ) -> None:
-    """Export one row per job with its best contact."""
+    """Export one row per job with its best contact.
+
+    For a shortlist: --min-score 50 --reachable --collapse.
+    """
     db.init_db()
+    places = list(location or [])
+    if reachable:
+        _require(PROFILE_YAML, "--reachable reads its locations")
+        places += load_profile(PROFILE_YAML).locations
     try:
         filters = {
             "since": pipeline.resolve_since(since),
             "posted_within": pipeline.resolve_since(posted_within),
-            "location": list(location) if location else None,
+            "location": places or None,
+            "collapse": collapse,
         }
     except ValueError as exc:
         console.print(f"[red]{exc}[/]")

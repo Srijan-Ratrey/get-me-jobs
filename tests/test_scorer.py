@@ -18,9 +18,13 @@ from jobhunter.matching.scorer import (
     W_NICE_TO_HAVE,
     W_SENIORITY,
     W_TITLE,
+    audit_rules,
     matches_location,
     min_years_required,
+    required_language,
+    requires_clearance,
     score_job,
+    stated_level,
 )
 from jobhunter.models import Job
 
@@ -659,3 +663,189 @@ def test_a_keyword_matches_across_a_line_break():
 
     assert _contains_word("We use\nmachine\nlearning daily", "machine learning")
     assert not _contains_word("machine-learning", "machine learning")
+
+
+# --------------------------------------------------------------------------- #
+# Language and clearance gates. Sentences are verbatim from open postings.
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Fluent in German and English, with the credibility to engage", "german"),
+        ("Full professional proficiency in Japanese is mandatory", "japanese"),
+        ("- Native Kannada with strong professional English proficiency", "kannada"),
+        ("Coding Specialist (Fluent in Hindi) - Freelance AI Trainer Project", "hindi"),
+        # A choice among languages, none of them spoken.
+        (
+            "- Fluent in written and spoken English and either German, French, Spanish or Italian",
+            "german",
+        ),
+        # Softened: a preference, not a requirement.
+        ("Outstanding English skills, knowledge of Spanish is a plus (not required)", None),
+        ("Native English and (Bonus) Fluency in French, German, Spanish or Italian", None),
+        # The name as an adjective, with no fluency word beside it.
+        ("Experience selling to German automotive manufacturers is required", None),
+        ("You will own our expansion into the Japanese market", None),
+        ("Fluent English required", None),
+        # Found in review: an audience, a verb, and a weak cue a comma away.
+        ("Experience selling into Spanish-speaking markets", None),
+        ("Polish written specs before they go to review", None),
+        ("Strong written and verbal communication, experience with the Japanese market", None),
+        (None, None),
+    ],
+)
+def test_required_language(text, expected):
+    assert required_language(text, ["English"]) == expected
+
+
+def test_a_spoken_language_satisfies_the_requirement():
+    assert (
+        required_language(
+            "- Native Kannada with strong professional English", ["English", "Kannada"]
+        )
+        is None
+    )
+    # Case-insensitive on the profile side too.
+    assert required_language("Fluent in Hindi", ["hindi"]) is None
+
+
+def test_language_gate_is_off_until_languages_are_set():
+    job = make_job(description="Fluent in German and English is required.")
+    assert score_job(job, JUNIOR).disqualified is None
+    gated = JUNIOR.model_copy(update={"languages": ["English"]})
+    assert score_job(job, gated).disqualified == "language:german"
+    assert score_job(job, gated).total == 0
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Active TS/SCI security clearance.", True),
+        ("Clearance Level: Secret, Must Have Clearance to Start", True),
+        (
+            "MUST possess Active TS/SCI clearance (Poly preferred) is required prior to starting.",
+            True,
+        ),
+        ("Ability to obtain and maintain a US Top Secret clearance", True),
+        # Softened.
+        ("Government security clearance (preferred)", False),
+        ("Existing Secret/TS clearance or eligibility is a significant plus.", False),
+        # Not the security sense.
+        ("documentation, customs clearance, Incoterms application", False),
+        ("Understand creepage and clearance definitions for PCB layout", False),
+        # Saying it is unnecessary.
+        ("Security clearance is not required for this role.", False),
+        ("No security clearance required.", False),
+        ("Clearance Level: None", False),
+        (None, False),
+    ],
+)
+def test_requires_clearance(text, expected):
+    assert requires_clearance(text) is expected
+
+
+def test_clearance_gate_and_its_opt_out():
+    job = make_job(description="Requires an active Secret clearance.")
+    assert score_job(job, JUNIOR).disqualified == "clearance"
+    eligible = JUNIOR.model_copy(update={"eligible_for_clearance": True})
+    assert score_job(job, eligible).disqualified is None
+
+
+def test_score_without_gates_ignores_every_hard_rule():
+    job = make_job(
+        title="Senior Data Scientist", description="Python. 8+ years. Active TS/SCI clearance."
+    )
+    assert score_job(job, JUNIOR).total == 0
+    assert score_job(job, JUNIOR, gates=False).total > 0
+
+
+def test_audit_charges_each_zero_to_the_rule_that_decided_it():
+    from jobhunter.models import Company
+
+    acme = Company(name="Acme")
+    jobs = [
+        make_job(title="Senior Data Scientist", company=acme),  # good fit, zeroed by "senior"
+        make_job(title="Senior Account Executive", description="Quota.", company=acme),  # poor fit
+        make_job(title="Data Scientist", description="Python, 6+ years.", company=acme),
+        make_job(title="Data Scientist", company=acme),  # passes every rule
+    ]
+    audits = {a.rule: a for a in audit_rules(jobs, JUNIOR)}
+
+    assert set(audits) == {"exclude_keyword:senior", "years_required:6"}
+    senior = audits["exclude_keyword:senior"]
+    assert senior.zeroed == 2 and senior.would_pass == 1
+    assert senior.examples[0][1:] == ("Senior Data Scientist", "Acme")
+    assert audits["years_required:6"].would_pass == 1
+
+
+# --------------------------------------------------------------------------- #
+# An overall requirement is not lowered by a skill carved out of it.
+# Sentences are verbatim from open postings that passed a 2-year cap.
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "Experience Range: 4–6 years of professional software engineering experience, "
+            "including at least 2 years specifically focused on applied AI in production systems",
+            4,
+        ),
+        (
+            "Profile Description: 8+ years of software engineering experience. 2 years of hands-on "
+            "experience in developing agentic applications",
+            8,
+        ),
+        ("Overall IT Exp: 6.5+years MLE, GenAI, Data Science Exp: 2+ Yrs", 7),
+        # The same posting as stored: each label on the line above its value.
+        ("Overall IT Exp:\n6.5+years\nMLE, GenAI, Data Science Exp:\n2+ Yrs", 7),
+        (
+            "Requirements 4–7 years of experience in AI/ML engineering, including at least 2 years "
+            "of hands-on LLM deployment",
+            4,
+        ),
+        # Unchanged where nothing is carved out.
+        ("2+ years of relevant experience, including 1 year in NLP", 2),
+        ("0 to 2 years of relevant experience, including internships", None),
+        ("1.5+ years of professional software development experience", 2),
+        # Years offered instead of a degree are not the requirement for a graduate.
+        (
+            "Bachelor's degree in technology, mathematics or a STEM discipline or 5+ years of "
+            "professional experience in software engineering. 2+ years with Python",
+            2,
+        ),
+    ],
+)
+def test_a_skill_figure_does_not_lower_the_overall_requirement(text, expected):
+    assert min_years_required(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "... code reviews. Assistant Vice President Expectations To advise and influence",
+            "assistant vice president",
+        ),
+        ("Seniority level: Mid-Senior level", "mid-senior level"),
+        ("Corporate Title: AVP", "avp"),
+        ("Seniority level: Entry level", "entry level"),
+        ("Analyst Expectations To meet the needs of stakeholders", None),
+        ("We value people at every level.", None),
+    ],
+)
+def test_stated_level(text, expected):
+    assert stated_level(text) == expected
+
+
+def test_a_level_stated_in_the_description_is_a_hard_zero_when_the_profile_excludes_it():
+    profile = JUNIOR.model_copy(update={"exclude_keywords": ["senior", "vice president", "avp"]})
+    barclays = make_job(
+        title="Gen AI Engineer", description="Python. Assistant Vice President Expectations."
+    )
+    assert score_job(barclays, profile).disqualified == "stated_level:vice president"
+    entry = make_job(title="Data Scientist", description="Python. Seniority level: Entry level")
+    assert score_job(entry, profile).disqualified is None
