@@ -574,7 +574,7 @@ GET https://freehire.me/api/v1/jobs/search?category=ml_ai&countries=in&posted_wi
 | Field | Maps to |
 |---|---|
 | `title`, `company`, `location` (or `cities`) | `title`, `company_name`, `location` |
-| `url` | `url` — **strip `utm_source=freehire.me`** so the link is the employer's own |
+| `url`, else `apply_url` | `url` — **strip `utm_source=freehire.me`** so the link is the employer's own. Since 2026-11-30 the API leaves `url` empty; `apply_url` is a redirect through `/api/v1/go/`, stored for a person to click and never fetched (robots.txt disallows it) |
 | `description` | HTML; run through `html_to_text` |
 | `source` | recorded as `freehire:<ats>` so provenance names where the posting really lives |
 | `posted_at` / `created_at` / `reality.fake_freshness` | see below |

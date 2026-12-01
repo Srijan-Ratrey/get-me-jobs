@@ -186,6 +186,33 @@ async def test_aggregator_rows_are_dropped(client):
 
 
 @respx.mock
+async def test_the_apply_link_stands_in_when_the_url_is_withheld(client):
+    """The shape the API has returned since 2026-11-30: `url` empty, `apply_url` set."""
+    allow_robots()
+    go = "https://freehire.me/api/v1/go/machine-learning-engineer-mlops-andor-tech-x5yksqqy?src=web"
+    respx.get(url__startswith=SEARCH).respond(
+        200,
+        json=page(
+            [
+                {
+                    "title": "Machine Learning Engineer - MLOps",
+                    "company": "Andor Tech",
+                    "source": "hirist",
+                    "url": "",
+                    "apply_url": go,
+                    "location": "Bangalore; Karnataka",
+                }
+            ]
+        ),
+    )
+    async with client as c:
+        jobs = await FreeHireSource().fetch(c, target())
+    assert [(j.title, j.url, j.source) for j in jobs] == [
+        ("Machine Learning Engineer - MLOps", go, "freehire:hirist")
+    ]
+
+
+@respx.mock
 async def test_a_row_without_a_url_or_title_is_skipped_not_fatal(client):
     allow_robots()
     respx.get(url__startswith=SEARCH).respond(

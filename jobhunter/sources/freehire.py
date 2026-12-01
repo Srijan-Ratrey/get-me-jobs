@@ -180,7 +180,12 @@ def _to_raw(row: dict) -> RawJob | None:
     if source.startswith(AGGREGATOR_PREFIXES):
         # An affiliate redirect, not a posting the candidate can apply through.
         return None
-    url = _clean_url(row.get("url"))
+    # Since 2026-11-30 the API leaves `url` empty and offers only `apply_url`, a
+    # redirect through freehire.me/api/v1/go/. Without this every row was
+    # dropped, and 4,548 open jobs were closed by the next unseen-jobs sweep. The
+    # redirect is stored for a person to click and never fetched by this tool:
+    # robots.txt disallows /api/v1/go/, so PoliteClient would refuse it anyway.
+    url = _clean_url(row.get("url") or row.get("apply_url"))
     title = normalize_text(html.unescape(row.get("title") or ""))
     if not url or not title:
         return None
