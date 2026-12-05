@@ -93,6 +93,34 @@ def test_close_stale_jobs_with_empty_set_closes_everything(session):
     assert db.close_stale_jobs(session, company, set()) == 2
 
 
+async def test_a_scan_that_returns_nothing_keeps_a_boards_jobs_open(session, monkeypatch):
+    """FreeHire parsed 0 rows from a good response on 2026-11-30, without raising.
+
+    Zero postings from a board that had open jobs is an error, not an empty board.
+    """
+    from jobhunter import pipeline
+
+    acme = Target(name="Acme", ats="greenhouse", ats_token="acme")
+    db.upsert_job(session, db.upsert_company(session, acme), raw("Data Scientist"))
+    session.commit()
+
+    async def nothing(client, target):
+        return []
+
+    monkeypatch.setattr(pipeline, "fetch_target", nothing)
+    empty = Target(name="Empty", ats="greenhouse", ats_token="empty")
+    result = await pipeline.run_scan([acme, empty])
+
+    assert result.errors == [
+        {
+            "company": "Acme",
+            "error": "SourceUnavailable",
+            "detail": "0 postings returned; 1 were open",
+        }
+    ]  # a board with nothing open has nothing to lose
+    assert session.scalar(select(Job.closed_at)) is None
+
+
 def test_close_unseen_jobs_closes_only_jobs_missed_by_recent_runs(session):
     from datetime import timedelta
 
