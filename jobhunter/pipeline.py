@@ -397,6 +397,20 @@ async def run_scan(
             result.per_company[target.name] = {"error": str(exc)}
             return
 
+        if not raws:
+            # An adapter that parses nothing from a page it could read fails
+            # silently: FreeHire did on 2026-11-30, and close_stale_jobs would
+            # then report the whole board filled. A board really emptied closes
+            # through close_unseen_jobs after two scans instead.
+            with db.session_scope() as session:
+                was_open = db.open_job_count(session, None if catalogue else target.name)
+            if was_open:
+                exc = SourceUnavailable(f"0 postings returned; {was_open} were open")
+                log.warning("%s: %s", target.name, exc)
+                result.errors.append(_error(target.name, exc))
+                result.per_company[target.name] = {"error": str(exc)}
+                return
+
         result.jobs_seen += len(raws)
         if dry_run:
             result.per_company[target.name] = {"seen": len(raws), "new": 0, "closed": 0}

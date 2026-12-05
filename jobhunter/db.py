@@ -249,6 +249,18 @@ def close_stale_jobs(s: Session, company: Company, seen_hashes: set[str]) -> int
     return len(stale)
 
 
+def open_job_count(s: Session, company: str | None = None) -> int:
+    """Open jobs a target answers for: a company's board rows, or (``None``) FreeHire's.
+
+    ponytail: one count for every catalogue target; split by search if a second
+    FreeHire target is ever added.
+    """
+    q = select(func.count()).select_from(Job).where(Job.closed_at.is_(None))
+    if company is None:
+        return s.scalar(q.where(Job.source.like("freehire%")))
+    return s.scalar(q.join(Company).where(Company.name == company, Job.source.notlike("freehire%")))
+
+
 def close_unseen_jobs(s: Session, runs_back: int = 2) -> int:
     """Close open jobs that no scan has seen since the Nth most recent finished run.
 
