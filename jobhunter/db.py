@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Target, settings
 from .models import (
-    Application,
     Base,
     Company,
     Contact,
@@ -177,50 +176,6 @@ def upsert_job(s: Session, company: Company, raw: RawJob) -> tuple[Job, bool]:
     s.add(job)
     s.flush()
     return job, True
-
-
-def merge_duplicate_urls(s: Session) -> int:
-    """Collapse one company's rows that share a URL and title. Returns how many went.
-
-    For rows stored before upsert_job matched on URL. The survivor is the row
-    an application points at, else a direct-board row over a FreeHire one, else
-    one with a description, else the oldest. It keeps the earliest first_seen,
-    the latest last_seen, any description, and is open if any copy was.
-    """
-    referenced = set(s.scalars(select(Application.job_id)))
-    groups = s.execute(
-        select(Job.company_id, Job.url, Job.canonical_title)
-        .group_by(Job.company_id, Job.url, Job.canonical_title)
-        .having(func.count() > 1)
-    ).all()
-    removed = 0
-    for company_id, url, title in groups:
-        rows = s.scalars(
-            select(Job).where(
-                Job.company_id == company_id, Job.url == url, Job.canonical_title == title
-            )
-        ).all()
-        keep = min(
-            rows,
-            key=lambda j: (
-                j.id not in referenced,
-                (j.source or "").startswith("freehire"),
-                not j.description,
-                j.id,
-            ),
-        )
-        for other in rows:
-            if other is keep or other.id in referenced:
-                continue
-            keep.first_seen = min(keep.first_seen, other.first_seen)
-            keep.last_seen = max(keep.last_seen, other.last_seen)
-            keep.description = keep.description or other.description
-            if other.closed_at is None:
-                keep.closed_at = None
-            s.delete(other)
-            removed += 1
-    s.flush()
-    return removed
 
 
 def close_stale_jobs(s: Session, company: Company, seen_hashes: set[str]) -> int:

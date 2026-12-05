@@ -323,22 +323,10 @@ def extract_repeated(html: str, base_url: str) -> list[RawJob]:
 
 
 class CareersPageSource:
+    """Extraction only. The registry fetches the page itself, since it reads the
+    same HTML to fingerprint an ATS first, and hands it here when none is found."""
+
     name = "careers_page"
-
-    def matches(self, target: Target) -> bool:
-        # Never claims a target by name: the registry falls back to it explicitly.
-        return False
-
-    async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
-        if not target.careers_url:
-            raise SourceUnavailable(f"{target.name}: no careers_url to crawl")
-        try:
-            html = await client.get(target.careers_url)
-        except RobotsDisallowed:
-            raise
-        except httpx.HTTPError as exc:
-            raise SourceUnavailable(f"{target.name}: careers page fetch failed: {exc}") from exc
-        return await self.parse(client, target, html, target.careers_url)
 
     async def parse(
         self, client: PoliteClient, target: Target, html: str, base_url: str
