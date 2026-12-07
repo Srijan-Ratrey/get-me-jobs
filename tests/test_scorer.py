@@ -272,6 +272,17 @@ def test_years_at_the_cap_is_accepted():
     assert score_job(job, JUNIOR).disqualified is None
 
 
+def test_the_sources_years_count_when_the_description_states_none():
+    """FreeHire sends 1,000 characters of the JD, and its own reading of the rest."""
+    job = make_job(title="Data Scientist", description="Python and ML.", min_years=5)
+    assert score_job(job, JUNIOR).disqualified == "years_required:5"
+
+
+def test_a_figure_in_the_description_beats_the_sources():
+    job = make_job(description="Python and ML, 1+ years of experience", min_years=5)
+    assert score_job(job, JUNIOR).disqualified is None
+
+
 # --------------------------------------------------------------------------- #
 # Decision 3: an unmarked title gets partial seniority credit
 # --------------------------------------------------------------------------- #

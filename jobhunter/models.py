@@ -179,6 +179,7 @@ class Job(Base):
     title: Mapped[str] = mapped_column(String(500))
     canonical_title: Mapped[str] = mapped_column(String(500), index=True)
     seniority: Mapped[str | None] = mapped_column(String(50))
+    min_years: Mapped[int | None] = mapped_column(Integer)
     location: Mapped[str | None] = mapped_column(String(255))
     remote: Mapped[bool] = mapped_column(Boolean, default=False)
     description: Mapped[str | None] = mapped_column(Text)
@@ -419,6 +420,9 @@ class RawJob(BaseModel):
     # None means "this source gave no signal" — fall back to text inference.
     remote: bool | None = None
     seniority_hint: str | None = None
+    # Years the source says the role needs, read from a description it holds
+    # and we may not: FreeHire passes on only the first 1,000 characters.
+    min_years: int | None = None
 
     def _is_location_like(self, segment: str) -> bool:
         """Is this title segment a place rather than part of the role?

@@ -55,6 +55,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("outreach", "gmail_message_id", "VARCHAR(255)"),
     ("outreach", "kind", "VARCHAR(20) DEFAULT 'application'"),
     ("runs", "kind", "VARCHAR(20) DEFAULT 'scan'"),
+    ("jobs", "min_years", "INTEGER"),
 )
 
 # Constraints declared on the model bind only to tables `create_all` creates. An
@@ -157,6 +158,10 @@ def upsert_job(s: Session, company: Company, raw: RawJob) -> tuple[Job, bool]:
         # Backfill a description if this source has one and the stored row does not.
         if raw.description and not job.description:
             job.description = raw.description
+        # Rows stored before a source gave these get them on the next sighting.
+        job.seniority = job.seniority or raw.detect_seniority()
+        if raw.min_years is not None:
+            job.min_years = raw.min_years
         return job, False
 
     job = Job(
@@ -166,6 +171,7 @@ def upsert_job(s: Session, company: Company, raw: RawJob) -> tuple[Job, bool]:
         title=raw.title,
         canonical_title=raw.canonical_title(),
         seniority=raw.detect_seniority(),
+        min_years=raw.min_years,
         location=raw.location,
         remote=raw.detect_remote(),
         description=raw.description,

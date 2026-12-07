@@ -204,8 +204,22 @@ def _to_raw(row: dict) -> RawJob | None:
         url=url,
         posted_at=_posted_at(row),
         remote=work_mode == "remote" or None,
-        seniority_hint=enrichment.get("seniority") or row.get("seniority"),
+        seniority_hint=(
+            enrichment.get("seniority") or row.get("experience_level") or row.get("seniority")
+        ),
+        min_years=_years(enrichment.get("experience_years_min")),
     )
+
+
+def _years(value) -> int | None:
+    """FreeHire's minimum years, or None when it gives no believable number.
+
+    ponytail: above 12 is dropped. FreeHire gives IBM data engineers 18-24
+    "years", likely months misread; a director's real 15 is caught by the title.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 12 else None
 
 
 def _join(values) -> str | None:

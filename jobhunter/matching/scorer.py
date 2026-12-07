@@ -582,7 +582,12 @@ def _disqualifier(job: Job, profile: Profile) -> Score | None:
         return _zero(f"title contains {keyword!r}", f"exclude_keyword:{keyword}")
 
     if profile.max_years_experience is not None:
+        # The description first; the source's figure when it gives none.
+        # ponytail: FreeHire's number is its own model's reading of the full JD,
+        # trusted as-is; `jobhunter audit` shows what it zeroes.
         required = min_years_required(description)
+        if required is None:
+            required = job.min_years
         if required is not None and required > profile.max_years_experience:
             return _zero(
                 f"needs {required}+ years, cap is {profile.max_years_experience}",
