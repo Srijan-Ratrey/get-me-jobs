@@ -14,7 +14,7 @@ import respx
 
 from jobhunter.config import Target
 from jobhunter.http import SourceUnavailable
-from jobhunter.sources.freehire import FreeHireSource, _clean_url, _posted_at
+from jobhunter.sources.freehire import FreeHireSource, _clean_url, _posted_at, _to_raw
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "freehire.json").read_text())
 SEARCH = "https://freehire.me/api/v1/jobs/search"
@@ -94,6 +94,20 @@ def test_the_attribution_parameter_is_stripped_from_the_url():
     )
     assert _clean_url("https://x.com/j/5") == "https://x.com/j/5"
     assert _clean_url(None) is None
+
+
+def test_experience_years_and_level_come_from_the_enrichment():
+    row = {
+        "title": "ML Engineer",
+        "company": "Acme",
+        "url": "https://acme.example/j/1",
+        "experience_level": "senior",
+        "enrichment": {"experience_years_min": 6},
+    }
+    job = _to_raw(row)
+    assert (job.min_years, job.detect_seniority()) == (6, "senior")
+    for unusable in ("6", 24, True):  # 24 "years" on an IBM data engineer: months, likely
+        assert _to_raw({**row, "enrichment": {"experience_years_min": unusable}}).min_years is None
 
 
 def test_a_refreshed_repost_uses_its_first_sighting_not_the_refreshed_date():

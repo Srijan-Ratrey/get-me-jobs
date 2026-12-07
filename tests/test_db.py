@@ -94,6 +94,15 @@ def test_close_stale_jobs_with_empty_set_closes_everything(session):
     assert db.close_stale_jobs(session, company, set()) == 2
 
 
+def test_a_row_stored_before_its_source_gave_years_gets_them_when_seen_again(session):
+    company = db.upsert_company(session, Target(name="Acme"))
+    job, _ = db.upsert_job(session, company, raw("Data Scientist"))
+    assert (job.min_years, job.seniority) == (None, None)
+
+    db.upsert_job(session, company, raw("Data Scientist", min_years=5, seniority_hint="senior"))
+    assert (job.min_years, job.seniority) == (5, "senior")
+
+
 async def test_a_scan_that_returns_nothing_keeps_a_boards_jobs_open(session, monkeypatch):
     """FreeHire parsed 0 rows from a good response on 2026-11-30, without raising.
 
