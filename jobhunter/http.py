@@ -199,8 +199,16 @@ class PoliteClient:
             parser = RobotFileParser()
             parser.disallow_all = True
             return parser
+        if resp.status_code == 429 or resp.status_code >= 500:
+            # RFC 9309: robots.txt the server cannot serve means complete
+            # disallow. Read as "no rules", a throttled Workday robots.txt let
+            # test runs on 2026-12-09 read boards Citi and PwC disallow.
+            log.warning("%s: robots.txt answered %d; not crawling it", origin, resp.status_code)
+            parser = RobotFileParser()
+            parser.disallow_all = True
+            return parser
         if resp.status_code != 200:
-            # A missing (404) or erroring robots.txt means unrestricted.
+            # Any other answer, 404 above all, means the site states no rules.
             return None
         parser = RobotFileParser()
         parser.parse(resp.text.splitlines())
