@@ -110,6 +110,20 @@ async def test_missing_robots_means_unrestricted(tmp_path):
 
 
 @respx.mock
+@pytest.mark.parametrize("status", [429, 503])
+async def test_robots_the_server_cannot_serve_disallows(tmp_path, status):
+    """A throttled robots.txt is not a missing one: Workday's 429 hid Citi's rules."""
+    respx.get(f"{ORIGIN}/robots.txt").respond(status)
+    route = respx.get(f"{ORIGIN}/data").respond(200, text="should not be fetched")
+
+    async with PoliteClient(cache_dir=tmp_path, cache_ttl=0, requests_per_second=1000) as client:
+        with pytest.raises(RobotsDisallowed):
+            await client.get(f"{ORIGIN}/data")
+
+    assert route.call_count == 0
+
+
+@respx.mock
 @pytest.mark.parametrize("status", [401, 403])
 async def test_access_controlled_robots_disallows_the_whole_origin(tmp_path, status):
     """401/403 on robots.txt means "keep out", not "help yourself".
