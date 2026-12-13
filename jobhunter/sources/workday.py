@@ -122,9 +122,13 @@ class WorkdaySource:
 async def _list(client: PoliteClient, board: Board, who: str, wanted: list[str]) -> list[dict]:
     first = await _page(client, board, who, 0, {})
     applied = _location_facet(first.get("facets") or [], wanted)
+    if applied and (postings := await _walk(client, board, who, applied)):
+        return postings
     if applied:
-        return await _walk(client, board, who, applied)
-    if wanted:
+        # The facet counted wanted postings, yet filtering by it found none:
+        # Baker Hughes ignores the facets nested in its locationMainGroup.
+        log.warning("%s: location facet %s matched nothing; listing the whole board", who, applied)
+    elif wanted:
         log.info("%s: no location facet names %s; listing the whole board", who, wanted)
     return await _walk(client, board, who, {}, first)
 
@@ -175,12 +179,12 @@ def _location_facet(facets: list[dict], wanted: list[str]) -> dict[str, list[str
         return {}
     best: dict[str, list[str]] = {}
     best_count = 0
-    stack = list(facets)
-    while stack:
-        facet = stack.pop()
+    queue = list(facets)  # breadth first: on a tie, a top-level facet wins
+    while queue:
+        facet = queue.pop(0)
         values = facet.get("values") or []
         if values and "facetParameter" in values[0]:
-            stack.extend(values)  # a group of facets, not a facet
+            queue.extend(values)  # a group of facets, not a facet
             continue
         param = facet.get("facetParameter") or ""
         if not re.search("location|country", param, re.IGNORECASE):
