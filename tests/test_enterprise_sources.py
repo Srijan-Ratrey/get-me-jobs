@@ -8,6 +8,7 @@ posting whose detail fails is kept rather than lost.
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, timezone
 
@@ -211,6 +212,62 @@ async def test_workday_stops_when_a_page_repeats(polite_client, allow_robots):
     assert route.call_count == 2 and len(jobs) == workday.PAGE_SIZE
 
 
+@respx.mock
+async def test_workday_lists_only_wanted_places_when_the_board_has_a_location_facet(
+    polite_client, allow_robots
+):
+    """RTX lists 3,644 postings worldwide; walking them all cost 183 requests a scan."""
+    allow_robots(WD_ORIGIN)
+
+    def posting(place: str, i: int) -> dict:
+        return {"title": f"Role {i}", "externalPath": f"/job/{place}/R{i}", "locationsText": place}
+
+    world = {
+        "total": 3000,
+        "jobPostings": [posting("Austin", i) for i in range(workday.PAGE_SIZE)],
+        "facets": [
+            # Micron's live shape: the locations facet nested in a group.
+            {
+                "facetParameter": "locationMainGroup",
+                "values": [
+                    {
+                        "facetParameter": "locations",
+                        "descriptor": "Locations",
+                        "values": [
+                            {"descriptor": "Boise, ID", "id": "boise", "count": 900},
+                            {"descriptor": "Bengaluru, India", "id": "blr", "count": 44},
+                            {
+                                "descriptor": "Hyderabad - Phoenix Aquila, India",
+                                "id": "hyd",
+                                "count": 1,
+                            },
+                        ],
+                    }
+                ],
+            },
+            {
+                "facetParameter": "jobFamilyGroup",
+                "values": [{"descriptor": "India Operations", "id": "ops", "count": 5000}],
+            },
+        ],
+    }
+    india = {"total": 2, "jobPostings": [posting("Bengaluru", 1), posting("Hyderabad, India", 2)]}
+    bodies: list[dict] = []
+
+    def answer(request):
+        bodies.append(body := json.loads(request.content))
+        return respx.MockResponse(200, json=india if body["appliedFacets"] else world)
+
+    respx.post(f"{WD_API}/jobs").mock(side_effect=answer)
+    respx.get(url__startswith=f"{WD_API}/job/").respond(200, json={})
+
+    async with polite_client() as client:
+        jobs = await workday.WorkdaySource().fetch(client, _genpact(locations=WANTED))
+
+    assert [b["appliedFacets"] for b in bodies] == [{}, {"locations": ["blr", "hyd"]}]
+    assert [j.location for j in jobs] == ["Bengaluru", "Hyderabad, India"]
+
+
 @pytest.mark.parametrize(
     "label,expected",
     [
@@ -284,6 +341,50 @@ async def test_oracle_details_only_wanted_postings(polite_client, allow_robots, 
 
     assert jobs[1].description is None
     assert jobs[1].posted_at is not None  # the listing's PostedDate stands in
+
+
+@respx.mock
+async def test_oracle_lists_only_wanted_places_when_the_facet_names_one(
+    polite_client, allow_robots, fixture_text
+):
+    """One board lists 4,054 postings worldwide and 483 in India."""
+    allow_robots(ORC_HOST)
+    world = {
+        "items": [
+            {
+                "TotalJobsCount": 4054,
+                "requisitionList": [{"Id": "1", "Title": "Nurse", "PrimaryLocation": "Ohio"}],
+                "locationsFacet": [
+                    {"Id": 300000000317426, "Name": "United States", "TotalCount": 1513},
+                    {"Id": 300000000317048, "Name": "India", "TotalCount": 483},
+                    {
+                        "Id": 100052079899157,
+                        "Name": "Bengaluru, Karnataka, India",
+                        "TotalCount": 358,
+                    },
+                ],
+            }
+        ]
+    }
+    lists = respx.get(url__regex=r".*/recruitingCEJobRequisitions\?.*").mock(
+        side_effect=lambda request: respx.MockResponse(
+            200,
+            text=fixture_text("oracle_list.json")
+            if "selectedLocationsFacet" in str(request.url)
+            else json.dumps(world),
+        )
+    )
+    respx.get(url__regex=r".*/recruitingCEJobRequisitionDetails\?.*").respond(200, json={})
+
+    target = Target(name="Amex", ats="oracle", ats_token=ORC_BOARD, search={"locations": WANTED})
+    async with polite_client() as client:
+        jobs = await oracle.OracleSource().fetch(client, target)
+
+    assert lists.call_count == 2
+    assert "selectedLocationsFacet=300000000317048;100052079899157" in str(
+        lists.calls[1].request.url
+    ).replace("%3B", ";")
+    assert [j.external_id for j in jobs] == ["26015720", "26015867"]
 
 
 @respx.mock

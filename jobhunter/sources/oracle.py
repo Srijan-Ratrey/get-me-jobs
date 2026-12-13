@@ -9,7 +9,10 @@ site number the API needs:
 
 Like Workday, the listing has no description: each posting costs a second
 request, so `search.locations` (by default the profile's) decides which
-postings get one. Some tenants sit
+postings get one. The listing is filtered on the server too when the first
+page's location facet names a wanted place: one board lists 4,054 postings
+worldwide and 483 in India. The facet shows only the ten largest locations, so
+a board whose India postings are fewer than that is still listed whole. Some tenants sit
 behind a WAF that refuses an identified bot outright (JPMorgan's answers our
 User-Agent with "Blocked by WAF4SaaS", robots.txt included); those surface as
 SourceUnavailable and are not worth working around.
@@ -37,8 +40,9 @@ BOARD = re.compile(
 )
 # Without `expand` the API returns a count and an empty requisition list.
 LIST_QUERY = (
-    "onlyData=true&expand=requisitionList.secondaryLocations"
-    "&finder=findReqs;siteNumber={site},limit={limit},sortBy=POSTING_DATES_DESC,offset={offset}"
+    "onlyData=true&expand=requisitionList.secondaryLocations,locationsFacet"
+    "&finder=findReqs;siteNumber={site},facetsList=LOCATIONS,limit={limit},"
+    "sortBy=POSTING_DATES_DESC,offset={offset}{locations}"
 )
 DETAIL_QUERY = 'expand=all&onlyData=true&finder=ById;Id="{id}",siteNumber={site}'
 API = "https://{host}/hcmRestApi/resources/latest"
@@ -86,7 +90,7 @@ class OracleSource:
 
         jobs: list[RawJob] = []
         details = 0
-        for req in await _list(client, board, target.name):
+        for req in await _list(client, board, target.name, wanted):
             if wanted and not matches_location(_places(req), _remote(req), wanted):
                 continue
             info = None
@@ -98,12 +102,15 @@ class OracleSource:
         return jobs
 
 
-async def _list(client: PoliteClient, board: Board, who: str) -> list[dict]:
+async def _list(client: PoliteClient, board: Board, who: str, wanted: list[str]) -> list[dict]:
     reqs: list[dict] = []
     seen: set[str] = set()
     offset = 0
+    locations = ""
     while True:
-        query = LIST_QUERY.format(site=board.site, limit=PAGE_SIZE, offset=offset)
+        query = LIST_QUERY.format(
+            site=board.site, limit=PAGE_SIZE, offset=offset, locations=locations
+        )
         try:
             data = await client.get_json(
                 f"{API.format(host=board.host)}/recruitingCEJobRequisitions?{query}"
@@ -111,6 +118,11 @@ async def _list(client: PoliteClient, board: Board, who: str) -> list[dict]:
         except httpx.HTTPError as exc:
             raise SourceUnavailable(f"{who}: oracle fetch failed: {exc}") from exc
         search = (data.get("items") or [{}])[0]
+        if offset == 0 and not locations and (ids := _wanted_locations(search, wanted)):
+            # Values of one facet are ORed, and "India" already covers
+            # "Bengaluru, Karnataka, India": overlap costs nothing.
+            locations = f",selectedLocationsFacet={';'.join(ids)}"
+            continue  # this page was the whole board's; start again filtered
         rows = search.get("requisitionList") or []
         fresh = [r for r in rows if r.get("Id") and r["Id"] not in seen]
         seen.update(r["Id"] for r in fresh)
@@ -119,6 +131,16 @@ async def _list(client: PoliteClient, board: Board, who: str) -> list[dict]:
         total = search.get("TotalJobsCount")
         if len(rows) < PAGE_SIZE or not fresh or (total is not None and offset >= total):
             return reqs
+
+
+def _wanted_locations(search: dict, wanted: list[str]) -> list[str]:
+    if not wanted:
+        return []
+    return [
+        str(v["Id"])
+        for v in search.get("locationsFacet") or []
+        if v.get("Id") and matches_location(v.get("Name"), False, wanted)
+    ]
 
 
 async def _detail(client: PoliteClient, board: Board, req_id: str, who: str) -> dict | None:

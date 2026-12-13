@@ -9,9 +9,12 @@ See docs/sources.md. A target names its board by URL, in `ats_token` or
 
 The listing carries no description, so each posting costs one more request, and
 at one request per second a 1,779-posting board would take half an hour.
-`search.locations` keeps that to the postings worth scoring: a posting is
-fetched in full only when its listed location matches, and `max_details` caps
-what is left. It defaults to the profile's locations (see `run_scan`), which is
+`search.locations` keeps that to the postings worth scoring. The listing itself
+is filtered on the server when the board offers a location facet naming a
+wanted place: RTX lists 3,644 postings worldwide in 183 pages, and boards past
+2,000 (Hitachi, Airbus) stop there, so India postings beyond it were never seen.
+A board without such a facet is listed whole. Then a posting is fetched in full
+only when its listed location matches, and `max_details` caps what is left. It defaults to the profile's locations (see `run_scan`), which is
 exactly the scorer's gate, so the filter drops nothing that could have scored.
 `search.exclude_titles` (by default the profile's exclude_keywords) skips the
 description of a posting its title already zeroes; the posting is still kept. Past the cap a posting is still returned, without a description,
@@ -96,7 +99,7 @@ class WorkdaySource:
 
         jobs: list[RawJob] = []
         details = 0
-        for posting in await _list(client, board, target.name):
+        for posting in await _list(client, board, target.name, wanted):
             listed = posting.get("locationsText") or ""
             several = bool(SEVERAL_PLACES.match(listed))
             if wanted and not several and not matches_location(listed, False, wanted):
@@ -116,17 +119,37 @@ class WorkdaySource:
         return jobs
 
 
-async def _list(client: PoliteClient, board: Board, who: str) -> list[dict]:
+async def _list(client: PoliteClient, board: Board, who: str, wanted: list[str]) -> list[dict]:
+    first = await _page(client, board, who, 0, {})
+    applied = _location_facet(first.get("facets") or [], wanted)
+    if applied:
+        return await _walk(client, board, who, applied)
+    if wanted:
+        log.info("%s: no location facet names %s; listing the whole board", who, wanted)
+    return await _walk(client, board, who, {}, first)
+
+
+async def _page(client: PoliteClient, board: Board, who: str, offset: int, applied: dict) -> dict:
+    payload = {"appliedFacets": applied, "limit": PAGE_SIZE, "offset": offset, "searchText": ""}
+    try:
+        return await client.post_json(f"{board.api}/jobs", payload)
+    except httpx.HTTPError as exc:
+        raise SourceUnavailable(f"{who}: workday fetch failed: {exc}") from exc
+
+
+async def _walk(
+    client: PoliteClient, board: Board, who: str, applied: dict, first: dict | None = None
+) -> list[dict]:
     postings: list[dict] = []
     seen: set[str] = set()
     total: int | None = None
     offset = 0
     while True:
-        payload = {"appliedFacets": {}, "limit": PAGE_SIZE, "offset": offset, "searchText": ""}
-        try:
-            page = await client.post_json(f"{board.api}/jobs", payload)
-        except httpx.HTTPError as exc:
-            raise SourceUnavailable(f"{who}: workday fetch failed: {exc}") from exc
+        page = (
+            first
+            if offset == 0 and first is not None
+            else await _page(client, board, who, offset, applied)
+        )
         rows = page.get("jobPostings") or []
         # Only the first page reports the real total; later ones send 0.
         total = total if total is not None else page.get("total")
@@ -138,6 +161,39 @@ async def _list(client: PoliteClient, board: Board, who: str) -> list[dict]:
         # which is why a page with nothing new also ends the walk.
         if len(rows) < PAGE_SIZE or not fresh or (total and offset >= total):
             return postings
+
+
+def _location_facet(facets: list[dict], wanted: list[str]) -> dict[str, list[str]]:
+    """The appliedFacets that list only wanted places, or {} when no facet names one.
+
+    Tenants name the facet differently (locations, locationCountry, Location_Country)
+    and some nest it in a group, so any facet whose parameter mentions a location or
+    country counts. Values within one facet are ORed; across facets ANDed, so only
+    one is used: the one whose matching values cover the most postings.
+    """
+    if not wanted:
+        return {}
+    best: dict[str, list[str]] = {}
+    best_count = 0
+    stack = list(facets)
+    while stack:
+        facet = stack.pop()
+        values = facet.get("values") or []
+        if values and "facetParameter" in values[0]:
+            stack.extend(values)  # a group of facets, not a facet
+            continue
+        param = facet.get("facetParameter") or ""
+        if not re.search("location|country", param, re.IGNORECASE):
+            continue
+        hits = [
+            v
+            for v in values
+            if v.get("id") and matches_location(v.get("descriptor"), False, wanted)
+        ]
+        count = sum(v.get("count") or 0 for v in hits)
+        if count > best_count:
+            best, best_count = {param: [v["id"] for v in hits]}, count
+    return best
 
 
 async def _detail(client: PoliteClient, board: Board, path: str, who: str) -> dict | None:
