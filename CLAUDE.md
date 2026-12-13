@@ -122,6 +122,7 @@ uv run jobhunter audit           # what each hard rule zeroed, and what it cost
 uv run jobhunter contacts        # resolve contacts for companies with open jobs
 uv run jobhunter list --min-score 55 --since last-scan --why
 uv run jobhunter export out.xlsx --posted-within 30d
+uv run jobhunter mark <url>... [--skip]   # applied (or not interested): off list/export
 uv run jobhunter stats           # what is in the database
 uv run jobhunter purge --email x@y.com   # GDPR erasure
 uv run jobhunter import-contacts hr.csv  # HR addresses researched by hand
