@@ -268,6 +268,41 @@ async def test_workday_lists_only_wanted_places_when_the_board_has_a_location_fa
     assert [j.location for j in jobs] == ["Bengaluru", "Hyderabad, India"]
 
 
+@respx.mock
+async def test_workday_prefers_a_top_level_facet_and_lists_whole_when_one_finds_nothing(
+    polite_client, allow_robots
+):
+    """Baker Hughes: the same Bangalore value top-level and nested; the nested one finds 0."""
+    allow_robots(WD_ORIGIN)
+    bangalore = {"descriptor": "Bangalore", "id": "blr", "count": 23}
+    facets = [
+        {"facetParameter": "locationHierarchy", "values": [bangalore]},
+        {
+            "facetParameter": "locationMainGroup",
+            "values": [{"facetParameter": "locationHierarchy1", "values": [bangalore]}],
+        },
+    ]
+    row = {"title": "Role", "externalPath": "/job/Bangalore/R1", "locationsText": "Bangalore"}
+    world = {"total": 1, "jobPostings": [row], "facets": facets}
+    assert workday._location_facet(facets, WANTED) == {"locationHierarchy": ["blr"]}
+
+    # A tenant that ignores even the top-level facet: the board is listed whole.
+    bodies: list[dict] = []
+
+    def answer(request):
+        bodies.append(body := json.loads(request.content))
+        return respx.MockResponse(200, json={"total": 0} if body["appliedFacets"] else world)
+
+    respx.post(f"{WD_API}/jobs").mock(side_effect=answer)
+    respx.get(url__startswith=f"{WD_API}/job/").respond(200, json={})
+
+    async with polite_client() as client:
+        jobs = await workday.WorkdaySource().fetch(client, _genpact(locations=WANTED))
+
+    assert [b["appliedFacets"] for b in bodies] == [{}, {"locationHierarchy": ["blr"]}]
+    assert [j.location for j in jobs] == ["Bangalore"]
+
+
 @pytest.mark.parametrize(
     "label,expected",
     [
