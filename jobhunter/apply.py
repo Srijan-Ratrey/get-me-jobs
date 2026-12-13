@@ -121,7 +121,12 @@ def queue(
 
 
 def record(s: Session, job_id: int, status: str) -> None:
-    s.add(Application(job_id=job_id, status=status))
+    """Store the decision; a later one replaces it (skipped, then applied after all)."""
+    row = s.scalar(select(Application).where(Application.job_id == job_id))
+    if row is None:
+        s.add(Application(job_id=job_id, status=status))
+    else:
+        row.status, row.decided_at = status, utcnow()
     s.flush()
 
 

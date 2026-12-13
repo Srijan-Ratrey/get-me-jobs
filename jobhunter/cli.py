@@ -22,7 +22,7 @@ from . import export as export_module
 from . import harvest as harvest_module
 from .config import load_company_csv, load_profile, load_targets, settings
 from .matching.scorer import matches_location
-from .models import Company, Job, Run
+from .models import Application, Company, Job, Run
 
 app = typer.Typer(
     add_completion=False,
@@ -664,6 +664,7 @@ def list_jobs(
         query = (
             select(Job, Company)
             .join(Company, Job.company_id == Company.id)
+            .where(Job.id.not_in(select(Application.job_id)))
             .order_by(Job.fit_score.desc().nullslast(), Job.first_seen.desc())
         )
         if not include_closed:
@@ -864,6 +865,27 @@ def import_contacts_cmd(
         console.print("[dim]Dry run — nothing written.[/]")
     else:
         console.print("\nNext: [bold]jobhunter outreach preview[/] to read what would go out.")
+
+
+@app.command()
+def mark(
+    urls: list[str] = typer.Argument(..., help="Job URLs, as in the shortlist's url column."),
+    skip: bool = typer.Option(False, "--skip", help="Not interested, rather than applied."),
+) -> None:
+    """Record jobs you applied to (or skipped) anywhere, so list and export stop showing them."""
+    from . import apply as apply_module
+
+    status = "skipped" if skip else "submitted"
+    db.init_db()
+    with db.session_scope() as session:
+        for url in urls:
+            jobs = session.scalars(select(Job).where(Job.url == url.strip())).all()
+            for job in jobs:
+                apply_module.record(session, job.id, status)
+            if jobs:
+                console.print(f"[green]✓[/] {status}: {jobs[0].title} ({url})")
+            else:
+                console.print(f"[red]no job with this URL:[/] {url}")
 
 
 @app.command()

@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from . import db
 from .matching.scorer import matches_location
-from .models import Company, Contact, Job, company_key
+from .models import Application, Company, Contact, Job, company_key
 from .outreach.policy import best_contact
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def collect_rows(
         query = (
             select(Job, Company)
             .join(Company, Job.company_id == Company.id)
+            .where(Job.id.not_in(select(Application.job_id)))
             .order_by(Job.fit_score.desc().nullslast(), Job.first_seen.desc())
         )
         if not include_closed:
@@ -98,8 +99,24 @@ def collect_rows(
         if posted_within is not None:
             query = query.where(Job.posted_at >= posted_within)
 
+        # Applied to one posting of a role, the other cities' postings of it
+        # collapse into a row that would only show it again.
+        handled = (
+            {
+                _role(company, job)
+                for job, company in session.execute(
+                    select(Job, Company)
+                    .join(Company, Job.company_id == Company.id)
+                    .join(Application, Application.job_id == Job.id)
+                )
+            }
+            if collapse
+            else set()
+        )
         contacts: dict[int, Contact | None] = {}
         for job, company in session.execute(query).all():
+            if _role(company, job) in handled:
+                continue
             # Applied in Python, not SQL: matching "bengaluru" against "Bangalore"
             # needs the alias table, which a LIKE cannot express.
             if location and not matches_location(
@@ -142,7 +159,7 @@ def collect_rows(
                     "source": job.source,
                     "postings": 1,
                     "other_locations": None,
-                    "_role": (company_key(company.name), job.canonical_title or job.title.lower()),
+                    "_role": _role(company, job),
                 }
             )
     if collapse:
@@ -154,6 +171,10 @@ def collect_rows(
         del row["_role"]
     # After filtering and collapsing, so --limit N still gives N.
     return rows[:limit] if limit else rows
+
+
+def _role(company: Company, job: Job) -> tuple[str, str]:
+    return company_key(company.name), job.canonical_title or job.title.lower()
 
 
 def _collapse(rows: list[dict]) -> list[dict]:

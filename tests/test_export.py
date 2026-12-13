@@ -69,3 +69,18 @@ def test_unverified_marks_a_missing_description_and_sorts_after_a_verified_tie(s
         ("Stub Co", True),
     ]
     assert COLUMNS[1] == "unverified" and set(COLUMNS) <= set(rows[0])
+
+
+def test_a_handled_job_leaves_the_sheet_and_takes_its_role_with_it_when_collapsed(session):
+    """Applied to Bjak's India posting, its other cities would only show the role again."""
+    from jobhunter.apply import record
+
+    applied = _add(session, "Bjak", "Applied AI Engineer", "India", 87, n=1)
+    _add(session, "Bjak", "Applied AI Engineer", "Singapore", 79, n=2)
+    _add(session, "Bjak", "Data Scientist", "India", 70, n=3)
+    record(session, applied.id, "skipped")
+    record(session, applied.id, "submitted")  # a later decision replaces the first
+    session.commit()
+
+    assert [r["location"] for r in collect_rows()] == ["Singapore", "India"]
+    assert [r["title"] for r in collect_rows(collapse=True)] == ["Data Scientist"]
