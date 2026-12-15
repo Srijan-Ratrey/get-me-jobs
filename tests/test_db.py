@@ -451,3 +451,42 @@ def test_one_careers_page_url_for_several_roles_does_not_merge_them(session):
     a, _ = db.upsert_job(session, acme, raw("Data Scientist", url=page, source="careers_page"))
     b, new = db.upsert_job(session, acme, raw("ML Engineer", url=page, source="careers_page"))
     assert new and a.id != b.id
+
+
+def test_described_postings_lists_only_open_described_rows_of_the_given_sources(session):
+    acme = db.upsert_company(session, Target(name="Acme"))
+    db.upsert_job(
+        session,
+        acme,
+        raw("ML Engineer", source="workday", external_id="/job/a", description="Text"),
+    )
+    db.upsert_job(
+        session,
+        acme,
+        raw("Data Scientist", source="workday", external_id="/job/b", url="https://x/2"),
+    )
+    closed, _ = db.upsert_job(
+        session,
+        acme,
+        raw(
+            "NLP Engineer",
+            source="workday",
+            external_id="/job/c",
+            url="https://x/3",
+            description="T",
+        ),
+    )
+    closed.closed_at = closed.first_seen
+    db.upsert_job(
+        session,
+        acme,
+        raw(
+            "AI Engineer",
+            source="freehire:workday",
+            external_id="fh",
+            url="https://x/4",
+            description="T",
+        ),
+    )
+
+    assert db.described_postings(session, {"workday"}) == {"Acme": {"/job/a"}}
