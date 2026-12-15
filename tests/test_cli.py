@@ -125,3 +125,33 @@ def test_scan_skips_paused_targets(in_empty_dir):
     result = runner.invoke(app, ["scan", "--dry-run"])
     assert result.exit_code == 1
     assert "1 paused" in result.output
+
+
+def test_only_a_scan_of_every_target_counts_as_a_full_scan(in_empty_dir, monkeypatch):
+    """A subset scan must neither close what it skipped nor stand in for a full scan later."""
+    from sqlalchemy import select
+
+    from jobhunter import db, pipeline
+    from jobhunter.models import Run
+
+    target = "companies:\n  - name: Acme\n    ats: greenhouse\n    ats_token: acme\n"
+    (in_empty_dir / "companies.yaml").write_text(target)
+    (in_empty_dir / "other.yaml").write_text(target)
+    sweeps: list[bool] = []
+
+    async def scan(targets, **kw):
+        sweeps.append(kw["sweep_unseen"])
+        return pipeline.ScanResult()
+
+    monkeypatch.setattr(pipeline, "run_scan", scan)
+    for args in (
+        ["scan"],
+        ["scan", "--sources", "greenhouse"],
+        ["scan", "--companies", "other.yaml"],
+    ):
+        assert runner.invoke(app, args).exit_code == 0
+
+    with db.session_scope() as session:
+        kinds = session.scalars(select(Run.kind).order_by(Run.id)).all()
+    assert kinds == ["scan", "scan-partial", "scan-partial"]
+    assert sweeps == [True, False, False]
