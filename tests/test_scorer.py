@@ -278,6 +278,15 @@ def test_the_sources_years_count_when_the_description_states_none():
     assert score_job(job, JUNIOR).disqualified == "years_required:5"
 
 
+def test_a_level_the_source_read_from_the_full_posting_is_excluded_like_the_title():
+    """FreeHire rates a plainly titled "Data Scientist" senior from the JD it saw whole."""
+    assert score_job(make_job(seniority="senior"), JUNIOR).disqualified == "seniority:senior"
+    assert score_job(make_job(seniority="junior"), JUNIOR).disqualified is None
+    # The level came from the title's own word, which the title rule already judged.
+    staffing = make_job(title="Staffing Data Analyst", seniority="staff")
+    assert score_job(staffing, JUNIOR).disqualified is None
+
+
 def test_a_figure_in_the_description_beats_the_sources():
     job = make_job(description="Python and ML, 1+ years of experience", min_years=5)
     assert score_job(job, JUNIOR).disqualified is None
@@ -817,6 +826,12 @@ def test_audit_charges_each_zero_to_the_rule_that_decided_it():
             "Requirements 4–7 years of experience in AI/ML engineering, including at least 2 years "
             "of hands-on LLM deployment",
             4,
+        ),
+        # Fiserv's "Data Scientist - Specialist": the second carve-out follows "and".
+        (
+            "5-7 years in data science or ML engineering, including 3+ years deploying "
+            "production ML and 2+ years in fraud detection",
+            5,
         ),
         # Unchanged where nothing is carved out.
         ("2+ years of relevant experience, including 1 year in NLP", 2),

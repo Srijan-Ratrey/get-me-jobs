@@ -517,7 +517,9 @@ def min_years_required(description: str | None) -> int | None:
         after = re.split(r"[.;•\n]", description[match.end() : match.end() + 80], maxsplit=1)[0]
         # Only the figure's own phrase: "experience, including at least 2 years"
         # must not borrow the main clause's "professional ... experience".
-        sub = bool(_SUB_YEARS.search(before[-40:]))
+        # Anywhere in the clause: "5-7 years, including 3+ years deploying ML and
+        # 2+ years in fraud" carves both out, not just the figure "including" precedes.
+        sub = bool(_SUB_YEARS.search(before))
         own = before.rsplit(",", 1)[-1][-60:]
         overall = not sub and bool(_OVERALL_YEARS.search(own + " " + after))
         bucket = gated if _POSTGRAD.search(before) else ungated
@@ -580,6 +582,13 @@ def _disqualifier(job: Job, profile: Profile) -> Score | None:
     # that merely mention working with senior engineers.
     if keyword := title_excluded(title, profile.exclude_keywords):
         return _zero(f"title contains {keyword!r}", f"exclude_keyword:{keyword}")
+
+    # A level FreeHire read from the full posting is the same signal as the word
+    # in the title. Only when the title lacks it: "Staffing Analyst" detects
+    # as "staff" from its own title, which the rule above already judged.
+    level = (job.seniority or "").lower()
+    if level and level not in title and title_excluded(level, profile.exclude_keywords):
+        return _zero(f"the source rates it {level!r}", f"seniority:{level}")
 
     if profile.max_years_experience is not None:
         # The description first; the source's figure when it gives none.
