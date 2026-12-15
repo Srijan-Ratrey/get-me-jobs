@@ -84,3 +84,20 @@ def test_a_handled_job_leaves_the_sheet_and_takes_its_role_with_it_when_collapse
 
     assert [r["location"] for r in collect_rows()] == ["Singapore", "India"]
     assert [r["title"] for r in collect_rows(collapse=True)] == ["Data Scientist"]
+
+
+def test_rows_whose_experience_is_known_to_fit_come_before_guesses(session):
+    """A 96 the years rule could not check sat above a 90 it passed (2026-12-15)."""
+    _add(session, "Guess Co", "Data Scientist", "Bengaluru", 96, n=1)
+    _add(
+        session, "Known Co", "Data Scientist", "Bengaluru", 80, description=FULL + " 1+ years", n=2
+    )
+    _add(session, "Intern Co", "Data Science Intern", "Bengaluru", 70, n=3)
+    session.commit()
+
+    rows = collect_rows()
+    assert [(r["company"], r["experience"]) for r in rows] == [
+        ("Known Co", "1+ yrs"),
+        ("Intern Co", "intern"),
+        ("Guess Co", "not stated"),
+    ]

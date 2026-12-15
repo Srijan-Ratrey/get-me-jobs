@@ -12,7 +12,7 @@ from openpyxl.styles import Font
 from sqlalchemy import select
 
 from . import db
-from .matching.scorer import matches_location
+from .matching.scorer import matches_location, min_years_required
 from .models import Application, Company, Contact, Job, company_key
 from .outreach.policy import best_contact
 
@@ -27,6 +27,9 @@ COLUMNS = [
     "company",
     "title",
     "seniority",
+    # The years the posting asks for, as the scorer read them, or "not stated":
+    # most excerpts never say, and a 96 with "not stated" is a guess.
+    "experience",
     "location",
     "remote",
     "url",
@@ -143,6 +146,7 @@ def collect_rows(
                     "company": company.name,
                     "title": job.title,
                     "seniority": job.seniority,
+                    "experience": _experience(job),
                     "location": job.location,
                     "remote": job.remote,
                     "url": job.url,
@@ -164,13 +168,24 @@ def collect_rows(
             )
     if collapse:
         rows = _collapse(rows)
-    # Verified before unverified at the same score: the same number means less
-    # when the experience check never ran.
-    rows.sort(key=lambda r: (-(r["score"] or 0), r["unverified"]))
+    # Rows whose experience is known to fit come first, then "not stated" ones,
+    # each by score: a 96 the years rule could not check ranked above a 90 it
+    # passed put the guesses on top (2026-12-15). Verified before unverified
+    # at the same score: the same number means less when the check never ran.
+    rows.sort(key=lambda r: (r["experience"] == "not stated", -(r["score"] or 0), r["unverified"]))
     for row in rows:
         del row["_role"]
     # After filtering and collapsing, so --limit N still gives N.
     return rows[:limit] if limit else rows
+
+
+def _experience(job: Job) -> str:
+    years = min_years_required(job.description)
+    years = job.min_years if years is None else years
+    if years is not None:
+        return f"{years}+ yrs"
+    # The title's own level word is a stated requirement too.
+    return job.seniority if job.seniority in ("intern", "junior") else "not stated"
 
 
 def _role(company: Company, job: Job) -> tuple[str, str]:
