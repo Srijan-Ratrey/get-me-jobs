@@ -50,7 +50,7 @@ def resolve_since(value: str | None) -> datetime | None:
         with db.session_scope() as session:
             return session.scalar(
                 select(Run.started_at)
-                .where(Run.kind == "scan")
+                .where(Run.kind.in_(("scan", "scan-partial")))
                 .order_by(Run.started_at.desc())
                 .limit(1)
             )

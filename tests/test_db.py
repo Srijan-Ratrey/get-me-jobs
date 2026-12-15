@@ -156,6 +156,24 @@ def test_close_unseen_jobs_closes_only_jobs_missed_by_recent_runs(session):
     assert kept.closed_at is None
 
 
+def test_a_partial_scan_does_not_count_toward_closing_unseen_jobs(session):
+    """A FreeHire-only scan on Dec 1 kept postings dead since then open past Dec 13."""
+    from datetime import timedelta
+
+    from jobhunter.models import Run, utcnow
+
+    company = db.upsert_company(session, Target(name="Acme"))
+    dead, _ = db.upsert_job(session, company, raw("Data Scientist"))
+    now = utcnow()
+    dead.last_seen = now - timedelta(days=14)  # seen by the partial scan, never since
+    session.add(Run(kind="scan-partial", started_at=dead.last_seen, finished_at=dead.last_seen))
+    session.add(Run(started_at=now - timedelta(days=6), finished_at=now - timedelta(days=6)))
+    session.add(Run(started_at=now - timedelta(days=2), finished_at=now - timedelta(days=2)))
+    session.flush()
+
+    assert db.close_unseen_jobs(session) == 1  # missed by both full scans
+
+
 def test_close_stale_jobs_is_scoped_to_one_company(session):
     acme = db.upsert_company(session, Target(name="Acme"))
     globex = db.upsert_company(session, Target(name="Globex"))

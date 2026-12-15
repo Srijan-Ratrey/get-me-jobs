@@ -424,7 +424,12 @@ def scan(
     # lands milliseconds after the last job insert, and `--since last-scan` then
     # matches nothing — silently reporting "no new jobs" for a scan that found
     # hundreds.
-    run_id = _open_run("scan", dry_run)
+    # Only a scan of every target may close what it did not see, or count as one
+    # of the scans that history (closing, repeat failures) is judged by. A
+    # 15-second FreeHire-only scan on 2026-12-01 did, and kept two-week-dead
+    # postings on the 2026-12-13 shortlist.
+    full = not sources and companies.resolve() == COMPANIES_YAML.resolve()
+    run_id = _open_run("scan" if full else "scan-partial", dry_run)
 
     with _progress() as progress:
         task = progress.add_task("scanning", total=len(targets))
@@ -437,7 +442,7 @@ def scan(
             pipeline.run_scan(
                 targets,
                 dry_run=dry_run,
-                sweep_unseen=not sources,
+                sweep_unseen=full,
                 profile=load_profile(PROFILE_YAML) if PROFILE_YAML.exists() else None,
                 on_progress=tick,
             )
