@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ..config import Profile
-from ..models import Job
+from ..models import Job, seniority_in
 
 log = logging.getLogger(__name__)
 
@@ -517,9 +517,17 @@ def min_years_required(description: str | None) -> int | None:
         after = re.split(r"[.;•\n]", description[match.end() : match.end() + 80], maxsplit=1)[0]
         # Only the figure's own phrase: "experience, including at least 2 years"
         # must not borrow the main clause's "professional ... experience".
-        # Anywhere in the clause: "5-7 years, including 3+ years deploying ML and
-        # 2+ years in fraud" carves both out, not just the figure "including" precedes.
-        sub = bool(_SUB_YEARS.search(before))
+        # Right before the figure, or later in a list a carve-out word began:
+        # "5-7 years, including 3+ years deploying ML and 2+ years in fraud"
+        # carves out both. The sentence, not the 140-character clause, because
+        # such lists run long ("including at least 5 years building ... and 4").
+        sentence = re.split(r"[.;•\n]", description[max(0, match.start() - 400) : match.start()])[
+            -1
+        ]
+        carve = list(_SUB_YEARS.finditer(sentence))
+        sub = bool(_SUB_YEARS.search(before[-40:])) or (
+            bool(carve) and bool(_YEARS.search(sentence[carve[0].end() :]))
+        )
         own = before.rsplit(",", 1)[-1][-60:]
         overall = not sub and bool(_OVERALL_YEARS.search(own + " " + after))
         bucket = gated if _POSTGRAD.search(before) else ungated
@@ -584,10 +592,15 @@ def _disqualifier(job: Job, profile: Profile) -> Score | None:
         return _zero(f"title contains {keyword!r}", f"exclude_keyword:{keyword}")
 
     # A level FreeHire read from the full posting is the same signal as the word
-    # in the title. Only when the title lacks it: "Staffing Analyst" detects
-    # as "staff" from its own title, which the rule above already judged.
+    # in the title. Not a level read from the title itself: that is a substring
+    # guess ("Fellowship" -> staff, "Managerial" -> lead) the whole-word rule
+    # above has already judged.
     level = (job.seniority or "").lower()
-    if level and level not in title and title_excluded(level, profile.exclude_keywords):
+    if (
+        level
+        and level != seniority_in(job.title)
+        and title_excluded(level, profile.exclude_keywords)
+    ):
         return _zero(f"the source rates it {level!r}", f"seniority:{level}")
 
     if profile.max_years_experience is not None:
