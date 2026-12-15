@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Target, settings
 from .models import (
+    STUB_DESCRIPTION_CHARS,
     Base,
     Company,
     Contact,
@@ -155,8 +156,10 @@ def upsert_job(s: Session, company: Company, raw: RawJob) -> tuple[Job, bool]:
     if job is not None:
         job.last_seen = utcnow()
         job.closed_at = None  # reappeared -> reopen
-        # Backfill a description if this source has one and the stored row does not.
-        if raw.description and not job.description:
+        # A longer description replaces a shorter one: Oracle stores a one-line
+        # summary for postings past its detail cap, and the full text that a
+        # later scan fetches must not be thrown away for it.
+        if raw.description and len(raw.description) > len(job.description or ""):
             job.description = raw.description
         # Rows stored before a source gave these get them on the next sighting.
         job.seniority = job.seniority or raw.detect_seniority()
@@ -238,8 +241,9 @@ def described_postings(s: Session, sources: Iterable[str]) -> dict[str, set[str]
             Job.closed_at.is_(None),
             Job.source.in_(list(sources)),
             Job.external_id.is_not(None),
-            Job.description.is_not(None),
-            Job.description != "",
+            # A stub is not a description: Oracle's one-line summary filled
+            # 2,409 open rows, and counting it skipped their detail for good.
+            func.length(Job.description) >= STUB_DESCRIPTION_CHARS,
         )
     ).all()
     out: dict[str, set[str]] = {}

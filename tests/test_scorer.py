@@ -287,6 +287,16 @@ def test_a_level_the_source_read_from_the_full_posting_is_excluded_like_the_titl
     assert score_job(staffing, JUNIOR).disqualified is None
 
 
+def test_a_level_guessed_from_part_of_a_title_word_is_not_a_second_verdict():
+    """ "Fellowship" holds "fellow" and "Managerial" holds "manager": substring guesses."""
+    for title, level in (
+        ("Machine Learning Fellowship", "staff"),
+        ("Managerial Data Analyst", "lead"),
+    ):
+        job = make_job(title=title, seniority=level)
+        assert score_job(job, JUNIOR).disqualified is None, title
+
+
 def test_a_figure_in_the_description_beats_the_sources():
     job = make_job(description="Python and ML, 1+ years of experience", min_years=5)
     assert score_job(job, JUNIOR).disqualified is None
@@ -833,6 +843,15 @@ def test_audit_charges_each_zero_to_the_rule_that_decided_it():
             "production ML and 2+ years in fraud detection",
             5,
         ),
+        # A carve-out list long enough to outrun the 140-character clause.
+        (
+            "Experience Range: 6 to 8 years of experience developing modern software "
+            "applications, including at least 5 years building and optimizing machine learning "
+            "pipelines with Java, Python, or Scala, and 4 years working with distributed systems",
+            6,
+        ),
+        # "including" in an unrelated sentence carves nothing out.
+        ("Familiarity with tools including Python and SQL. 1+ years of experience", 1),
         # Unchanged where nothing is carved out.
         ("2+ years of relevant experience, including 1 year in NLP", 2),
         ("0 to 2 years of relevant experience, including internships", None),

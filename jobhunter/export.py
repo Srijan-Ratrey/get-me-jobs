@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from . import db
 from .matching.scorer import matches_location, min_years_required
-from .models import Application, Company, Contact, Job, company_key
+from .models import STUB_DESCRIPTION_CHARS, Application, Company, Contact, Job, company_key
 from .outreach.policy import best_contact
 
 log = logging.getLogger(__name__)
@@ -48,13 +48,6 @@ COLUMNS = [
     "postings",
     "other_locations",
 ]
-
-
-# Measured 2026-11-27 on the 5,014 jobs scoring 50+: the median description is
-# 905 characters and 86% state no years requirement at all, so neither "short"
-# (under 1,500: 84% of rows) nor "no years stated" makes a useful flag. Under
-# 300 characters there is nothing to check: 436 rows, 9%.
-STUB_DESCRIPTION_CHARS = 300
 
 
 def _why(job: Job) -> str:
@@ -172,7 +165,15 @@ def collect_rows(
     # each by score: a 96 the years rule could not check ranked above a 90 it
     # passed put the guesses on top (2026-12-15). Verified before unverified
     # at the same score: the same number means less when the check never ran.
-    rows.sort(key=lambda r: (r["experience"] == "not stated", -(r["score"] or 0), r["unverified"]))
+    # A stated requirement on a zeroed row ("8+ yrs", score 0) is known not to
+    # fit: it sorts with the rest by score, not above the guesses.
+    rows.sort(
+        key=lambda r: (
+            r["experience"] == "not stated" or not r["score"],
+            -(r["score"] or 0),
+            r["unverified"],
+        )
+    )
     for row in rows:
         del row["_role"]
     # After filtering and collapsing, so --limit N still gives N.

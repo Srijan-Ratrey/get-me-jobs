@@ -33,7 +33,7 @@ Implementation requirements:
   access to precisely the hosts that declined to state terms. This matches stdlib
   `RobotFileParser.read()` and Google's specification. Corrected 2026-08-17: the client previously
   treated every non-200 alike.
-- **A 429 or 5xx on `robots.txt` disallows the origin too**, for that run (RFC 9309: a file the
+- **A 429, a 5xx, or no answer at all (timeout, connection error) on `robots.txt` disallows the origin too**, for that run (RFC 9309: a file the
   server cannot serve means complete disallow). Corrected 2026-12-09, after a throttled Workday
   robots.txt, read as "no rules", let dry runs read boards that Citi and PwC disallow.
 - **FreeHire (`freehire.me`) — public API, explicitly invited.** Checked 2026-09-01.

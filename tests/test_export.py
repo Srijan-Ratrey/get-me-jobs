@@ -95,9 +95,15 @@ def test_rows_whose_experience_is_known_to_fit_come_before_guesses(session):
     _add(session, "Intern Co", "Data Science Intern", "Bengaluru", 70, n=3)
     session.commit()
 
+    _add(
+        session, "Senior Co", "Data Scientist", "Bengaluru", 0, description=FULL + " 8+ years", n=4
+    )
+    session.commit()
+
     rows = collect_rows()
     assert [(r["company"], r["experience"]) for r in rows] == [
         ("Known Co", "1+ yrs"),
         ("Intern Co", "intern"),
         ("Guess Co", "not stated"),
+        ("Senior Co", "8+ yrs"),  # known, but known not to fit
     ]

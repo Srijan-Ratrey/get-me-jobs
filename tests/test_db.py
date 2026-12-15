@@ -476,12 +476,19 @@ def test_described_postings_lists_only_open_described_rows_of_the_given_sources(
     db.upsert_job(
         session,
         acme,
-        raw("ML Engineer", source="workday", external_id="/job/a", description="Text"),
+        raw("ML Engineer", source="workday", external_id="/job/a", description="Text " * 100),
     )
-    db.upsert_job(
+    # Oracle's one-line summary, stored past the detail cap, is not a description.
+    stub, _ = db.upsert_job(
         session,
         acme,
-        raw("Data Scientist", source="workday", external_id="/job/b", url="https://x/2"),
+        raw(
+            "Data Scientist",
+            source="workday",
+            external_id="/job/b",
+            url="https://x/2",
+            description="Join our team.",
+        ),
     )
     closed, _ = db.upsert_job(
         session,
@@ -508,3 +515,19 @@ def test_described_postings_lists_only_open_described_rows_of_the_given_sources(
     )
 
     assert db.described_postings(session, {"workday"}) == {"Acme": {"/job/a"}}
+
+    # Its full text, fetched by a later scan, replaces the summary.
+    full = "Full description. " * 30
+    db.upsert_job(
+        session,
+        acme,
+        raw(
+            "Data Scientist",
+            source="workday",
+            external_id="/job/b",
+            url="https://x/2",
+            description=full,
+        ),
+    )
+    assert stub.description == full
+    assert db.described_postings(session, {"workday"}) == {"Acme": {"/job/a", "/job/b"}}

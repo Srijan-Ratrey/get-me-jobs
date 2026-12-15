@@ -391,6 +391,13 @@ _GEO = frozenset(
     "greater noida",
 }
 
+# Measured 2026-11-27 on the 5,014 jobs scoring 50+: the median description is
+# 905 characters and 86% state no years requirement at all, so neither "short"
+# (under 1,500: 84% of rows) nor "no years stated" makes a useful flag. Under
+# 300 characters there is nothing to check: 436 rows, 9%. Oracle's one-line
+# ShortDescriptionStr, stored when its detail is past the cap, is one of these.
+STUB_DESCRIPTION_CHARS = 300
+
 _SENIORITY = [
     ("intern", ("intern", "internship", "trainee")),
     ("junior", ("junior", "jr.", "entry level", "entry-level", "graduate", "new grad")),
@@ -400,6 +407,15 @@ _SENIORITY = [
     ("mid", ("engineer ii", "engineer 2", "mid-level")),
 ]
 _REMOTE = ("remote", "work from home", "wfh", "distributed", "anywhere")
+
+
+def seniority_in(text: str | None) -> str | None:
+    """The level a text's needles name. Substrings, so "Fellowship" reads as staff."""
+    hay = (text or "").lower()
+    for level, needles in _SENIORITY:
+        if any(n in hay for n in needles):
+            return level
+    return None
 
 
 class RawJob(BaseModel):
@@ -471,14 +487,7 @@ class RawJob(BaseModel):
 
     def detect_seniority(self) -> str | None:
         """A source-provided level beats parsing the title; fall back to needles."""
-        for hay in (self.seniority_hint, self.title):
-            if not hay:
-                continue
-            hay = hay.lower()
-            for level, needles in _SENIORITY:
-                if any(n in hay for n in needles):
-                    return level
-        return None
+        return seniority_in(self.seniority_hint) or seniority_in(self.title)
 
     def detect_remote(self) -> bool:
         if self.remote is not None:
