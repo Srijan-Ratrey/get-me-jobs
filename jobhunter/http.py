@@ -122,6 +122,7 @@ class PoliteClient:
             },
         )
         self._cache_dir.mkdir(parents=True, exist_ok=True)
+        self._sweep_cache()
         return self
 
     async def __aexit__(self, *exc) -> None:
@@ -132,6 +133,19 @@ class PoliteClient:
 
     def _cache_path(self, url: str) -> Path:
         return self._cache_dir / f"{hashlib.sha256(url.encode()).hexdigest()}.json"
+
+    def _sweep_cache(self) -> None:
+        """Delete expired entries. Nothing reads them again, and without this
+        the folder grew by ~550 MB a scan: 976 MB of dead files on 2026-12-17."""
+        if self._cache_ttl <= 0:
+            return
+        cutoff = time.time() - self._cache_ttl
+        for path in self._cache_dir.glob("*.json"):
+            try:
+                if path.stat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError:  # another client swept it first
+                pass
 
     def _cache_read(self, url: str) -> str | None:
         if self._cache_ttl <= 0:

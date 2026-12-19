@@ -336,3 +336,17 @@ def test_a_non_ascii_digit_in_retry_after_is_ignored_not_raised():
     resp = httpx.Response(429, headers=[(b"Retry-After", "²".encode("latin-1"))])
     assert resp.headers["Retry-After"] == "²"
     assert PoliteClient._retry_after_seconds(resp) is None
+
+
+async def test_opening_a_client_deletes_expired_cache_entries(tmp_path):
+    import os
+
+    fresh, stale = tmp_path / "fresh.json", tmp_path / "stale.json"
+    fresh.write_text("{}")
+    stale.write_text("{}")
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    async with PoliteClient(cache_dir=tmp_path, cache_ttl=3600):
+        pass
+    assert fresh.exists()
+    assert not stale.exists()

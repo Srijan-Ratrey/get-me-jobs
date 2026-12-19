@@ -173,7 +173,9 @@ class Job(Base):
     __table_args__ = (UniqueConstraint("content_hash", name="uq_jobs_content_hash"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"))
+    # Indexed: closing a board's removed postings looks them up by company,
+    # once per target per scan, and without it each lookup read the whole table.
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id"), index=True)
     source: Mapped[str] = mapped_column(String(50))
     external_id: Mapped[str | None] = mapped_column(String(255))
     title: Mapped[str] = mapped_column(String(500))
@@ -188,7 +190,8 @@ class Job(Base):
     posted_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     content_hash: Mapped[str] = mapped_column(String(64), index=True)
 
-    # Lifecycle: rows are never deleted. A posting disappearing is itself signal.
+    # Lifecycle: a posting disappearing is itself signal, so closing keeps the
+    # row. Only `jobhunter prune` deletes, and only rows closed long ago.
     first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)

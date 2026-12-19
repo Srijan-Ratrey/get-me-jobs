@@ -5,17 +5,20 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 
-from sqlalchemy import create_engine, func, inspect, select, text
+from sqlalchemy import create_engine, delete, func, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Target, settings
 from .models import (
     STUB_DESCRIPTION_CHARS,
+    Application,
     Base,
     Company,
     Contact,
     Job,
+    Outreach,
     RawJob,
     Run,
     Suppression,
@@ -68,6 +71,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
 _ADDED_INDEXES: tuple[tuple[str, str, str, bool], ...] = (
     ("outreach", "uq_outreach_job_contact", "(job_id, contact_id)", True),
     ("jobs", "ix_jobs_url", "(url)", False),
+    ("jobs", "ix_jobs_company_id", "(company_id)", False),
 )
 
 
@@ -329,6 +333,30 @@ def purge_contact(s: Session, email: str) -> int:
         s.delete(row)
     s.flush()
     return len(rows)
+
+
+def prune_closed_jobs(s: Session, before: datetime, *, dry_run: bool = False) -> int:
+    """Delete postings closed before ``before``, except ones you acted on.
+
+    Closed rows were 143,504 of 216,844 on 2026-12-17, carrying 557 MB of
+    descriptions that nothing reads. Rows an application or a message points
+    at stay, so `mark` and outreach history survive. A pruned posting that is
+    listed again comes back as new, which after a month closed it nearly is.
+    """
+    acted_on = select(Application.job_id).union(select(Outreach.job_id))
+    where = (Job.closed_at < before, Job.id.not_in(acted_on))
+    if dry_run:
+        return s.scalar(select(func.count()).select_from(Job).where(*where)) or 0
+    return s.execute(delete(Job).where(*where)).rowcount
+
+
+def vacuum() -> None:
+    """Hand freed pages back to the filesystem; SQLite otherwise keeps the file
+    at its largest size and reuses the space only for later rows."""
+    if _engine is None:
+        init_db()
+    with _engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.exec_driver_sql("VACUUM")
 
 
 def upsert_contact(
