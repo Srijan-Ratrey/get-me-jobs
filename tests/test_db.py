@@ -531,3 +531,29 @@ def test_described_postings_lists_only_open_described_rows_of_the_given_sources(
     )
     assert stub.description == full
     assert db.described_postings(session, {"workday"}) == {"Acme": {"/job/a", "/job/b"}}
+
+
+def test_prune_deletes_long_closed_jobs_but_keeps_recent_open_and_marked_ones(session):
+    from datetime import datetime, timedelta
+
+    from jobhunter.models import Application
+
+    acme = db.upsert_company(session, Target(name="Acme"))
+    long_ago = datetime.now(timezone.utc) - timedelta(days=60)
+    jobs = {}
+    for i, name in enumerate(["old", "marked", "recent", "open"]):
+        jobs[name], _ = db.upsert_job(
+            session, acme, raw(name, url=f"https://x/{i}", external_id=str(i))
+        )
+    for name in ("old", "marked"):
+        jobs[name].closed_at = long_ago
+    jobs["recent"].closed_at = datetime.now(timezone.utc) - timedelta(days=5)
+    session.add(Application(job_id=jobs["marked"].id, status="submitted"))
+    session.flush()
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    assert db.prune_closed_jobs(session, cutoff, dry_run=True) == 1
+    assert session.query(Job).count() == 4
+    assert db.prune_closed_jobs(session, cutoff) == 1
+    session.expire_all()
+    assert {j.title for j in session.query(Job)} == {"marked", "recent", "open"}

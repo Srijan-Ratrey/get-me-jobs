@@ -638,6 +638,37 @@ def purge(
     )
 
 
+@app.command()
+def prune(
+    closed_before: str = typer.Option(
+        "30d",
+        "--closed-before",
+        help="Delete postings closed longer ago than this: 30d, 8w, a date.",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Count only, delete nothing."),
+) -> None:
+    """Delete long-closed postings and shrink the database file."""
+    db.init_db()
+    try:
+        cutoff = pipeline.resolve_since(closed_before)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if cutoff is None:
+        raise typer.BadParameter(f"no cutoff for {closed_before!r}")
+    with db.session_scope() as session:
+        count = db.prune_closed_jobs(session, cutoff, dry_run=dry_run)
+    if dry_run:
+        console.print(
+            f"[yellow]dry run[/] would delete [bold]{count:,}[/] postings closed before {cutoff:%Y-%m-%d}."
+        )
+        return
+    console.print(
+        f"[green]✓[/] deleted [bold]{count:,}[/] postings closed before {cutoff:%Y-%m-%d}; compacting…"
+    )
+    db.vacuum()
+    console.print("[green]✓[/] done.")
+
+
 @app.command(name="list")
 def list_jobs(
     min_score: int = typer.Option(0, "--min-score", help="Only jobs at or above this score."),

@@ -125,6 +125,7 @@ uv run jobhunter export out.xlsx --posted-within 30d
 uv run jobhunter mark <url>... [--skip]   # applied (or not interested): off list/export
 uv run jobhunter stats           # what is in the database
 uv run jobhunter purge --email x@y.com   # GDPR erasure
+uv run jobhunter prune --closed-before 30d  # delete long-closed postings, compact the DB
 uv run jobhunter import-contacts hr.csv  # HR addresses researched by hand
 uv run jobhunter outreach preview        # render messages, write nothing
 uv run jobhunter outreach run            # draft + send, capped at 15/day
