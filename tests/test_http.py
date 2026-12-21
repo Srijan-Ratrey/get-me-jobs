@@ -14,7 +14,7 @@ import pytest
 import respx
 
 from jobhunter import http as http_module
-from jobhunter.http import PoliteClient, RobotsDisallowed, SourceUnavailable
+from jobhunter.http import PoliteClient, RobotsDisallowed, RobotsRules, SourceUnavailable
 
 ORIGIN = "https://api.example.com"
 
@@ -211,23 +211,90 @@ async def test_robots_allow_before_disallow_is_honoured(tmp_path):
 
 
 @respx.mock
-async def test_disallow_before_allow_is_read_strictly(tmp_path):
-    """Pins a real quirk: stdlib robotparser is first-match, not longest-match.
-
-    Google and most crawlers would read `Allow: /public` as carving an exception
-    out of `Disallow: /`. Python reads the Disallow first and stops. That makes us
-    stricter than the site owner intended, which is the safe direction to be
-    wrong in — but it is surprising enough to be worth a test, because it means
-    some genuinely-permitted paths will be skipped.
-    """
+async def test_longest_match_wins_whatever_the_order(tmp_path):
+    """RFC 9309: the most specific rule wins. The stdlib parser took the first
+    match, so `Disallow: /` listed before `Allow: /public` blocked /public."""
     respx.get(f"{ORIGIN}/robots.txt").respond(
         200, text="User-agent: *\nDisallow: /\nAllow: /public"
     )
-    route = respx.get(f"{ORIGIN}/public/jobs").respond(200, text="jobs")
+    respx.get(f"{ORIGIN}/public/jobs").respond(200, text="jobs")
     async with PoliteClient(cache_dir=tmp_path, cache_ttl=0, requests_per_second=1000) as client:
+        assert await client.get(f"{ORIGIN}/public/jobs") == "jobs"
         with pytest.raises(RobotsDisallowed):
-            await client.get(f"{ORIGIN}/public/jobs")
-    assert route.call_count == 0
+            await client.get(f"{ORIGIN}/private/jobs")
+
+
+UA = "JobHunterBot/0.1 (personal job search)"
+
+
+def allowed(robots: str, path: str, ua: str = UA) -> bool:
+    return RobotsRules.parse(robots, ua).can_fetch(f"{ORIGIN}{path}")
+
+
+def test_wildcard_disallow_is_obeyed():
+    # The stdlib parser read `*` literally, so this rule never matched anything.
+    robots = "User-agent: *\nDisallow: /*?sort="
+    assert not allowed(robots, "/jobs?sort=new")
+    assert allowed(robots, "/jobs")
+
+
+def test_dollar_anchors_the_end():
+    robots = "User-agent: *\nDisallow: /*.pdf$"
+    assert not allowed(robots, "/files/cv.pdf")
+    assert allowed(robots, "/files/cv.pdf?download=1")
+
+
+def test_wildcard_allow_carves_out_of_disallow_all():
+    # kyndryl.avature.net, 2026-12-21, abridged.
+    robots = (
+        "User-agent: *\nAllow: /careersmarketplace\n"
+        "Disallow: /*/careersmarketplace/*qtvc=\nAllow: /*/careersmarketplace\nDisallow: /"
+    )
+    assert allowed(robots, "/en_US/careersmarketplace/SearchJobs")
+    assert not allowed(robots, "/en_US/careersmarketplace/JobDetail?qtvc=1")
+    assert not allowed(robots, "/en_US/hiring")
+
+
+def test_rfc_9309_examples():
+    # RFC 9309 section 5.2: longest match; Allow wins a tie.
+    assert allowed("User-agent: *\nAllow: /p\nDisallow: /", "/page")
+    assert allowed("User-agent: *\nAllow: /folder\nDisallow: /folder", "/folder/page")
+    assert not allowed("User-agent: *\nAllow: /page\nDisallow: /*.html", "/page.html")
+    assert allowed("User-agent: *\nAllow: /$\nDisallow: /", "/")
+    assert not allowed("User-agent: *\nAllow: /$\nDisallow: /", "/page.htm")
+    # Percent-encoding is compared decoded, both ways.
+    assert not allowed("User-agent: *\nDisallow: /%7Ejoe", "/~joe/cv")
+    assert not allowed("User-agent: *\nDisallow: /~joe", "/%7Ejoe/cv")
+
+
+def test_our_group_replaces_the_star_group():
+    robots = "User-agent: *\nDisallow: /\n\nUser-agent: jobhunterbot\nDisallow: /private"
+    assert allowed(robots, "/jobs")
+    assert not allowed(robots, "/private/x")
+    # Some other bot falls back to `*`.
+    assert not allowed(robots, "/jobs", ua="OtherBot/1.0")
+
+
+def test_empty_group_for_us_allows_everything():
+    robots = "User-agent: *\nDisallow: /\n\nUser-agent: JobHunterBot\nDisallow:"
+    assert allowed(robots, "/anything")
+
+
+def test_agents_sharing_a_group_and_repeated_groups_merge():
+    robots = (
+        "User-agent: Googlebot\nUser-agent: JobHunterBot\nDisallow: /a\n"
+        "User-agent: *\nDisallow: /\n"
+        "User-agent: jobhunterbot\nDisallow: /b  # trailing comment"
+    )
+    assert not allowed(robots, "/a")
+    assert not allowed(robots, "/b")
+    assert allowed(robots, "/c")
+
+
+def test_no_rules_for_anyone_allows_everything():
+    assert allowed("Sitemap: https://x/sitemap.xml", "/jobs")
+    assert allowed("\ufeffUser-agent: *\nDisallow: /x", "/jobs")
+    assert not allowed("\ufeffUser-agent: *\nDisallow: /x", "/x")
 
 
 # --------------------------------------------------------------------------- #
@@ -350,3 +417,11 @@ async def test_opening_a_client_deletes_expired_cache_entries(tmp_path):
         pass
     assert fresh.exists()
     assert not stale.exists()
+
+
+def test_blank_line_does_not_end_a_group():
+    # Zoho Recruit's robots.txt has a blank line before its final `Disallow: /`;
+    # the stdlib parser ended the group there and dropped the rule.
+    robots = "User-agent: *\nAllow: /jobs\n\nDisallow: /"
+    assert allowed(robots, "/jobs/Careers")
+    assert not allowed(robots, "/recruit/Home")

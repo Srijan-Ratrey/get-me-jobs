@@ -36,6 +36,11 @@ Implementation requirements:
 - **A 429, a 5xx, or no answer at all (timeout, connection error) on `robots.txt` disallows the origin too**, for that run (RFC 9309: a file the
   server cannot serve means complete disallow). Corrected 2026-12-09, after a throttled Workday
   robots.txt, read as "no rules", let dry runs read boards that Citi and PwC disallow.
+- **Rules are matched per RFC 9309** (`http.RobotsRules`): `*` and a trailing `$` are
+  wildcards, the longest matching rule wins with Allow winning a tie, and a blank line does not
+  end a group. Corrected 2026-12-21: stdlib `RobotFileParser` read `*` literally (ignoring
+  `Disallow: /*?sort=`-style rules), took the first match, and dropped every rule after a blank
+  line, which is how Zoho Recruit's closing `Disallow: /` went unread.
 - **FreeHire (`freehire.me`) — public API, explicitly invited.** Checked 2026-09-01.
   `robots.txt` allows everything but `/my/` and the comment endpoints, and then says in a
   comment: *"Bots and agents: you do not have to scrape these pages. The whole catalogue is a
