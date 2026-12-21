@@ -10,13 +10,13 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urlparse
-from urllib.robotparser import RobotFileParser
+from urllib.parse import unquote, urlparse, urlsplit
 
 import httpx
 
@@ -106,7 +106,7 @@ class PoliteClient:
         )
         self._user_agent = settings.user_agent
         self._buckets: dict[str, _HostBucket] = {}
-        self._robots: dict[str, RobotFileParser | None] = {}
+        self._robots: dict[str, RobotsRules | None] = {}
         self._robots_locks: dict[str, asyncio.Lock] = {}
         self._sem = asyncio.Semaphore(settings.max_concurrency)
         self._client: httpx.AsyncClient | None = None
@@ -184,17 +184,8 @@ class PoliteClient:
 
     # ----------------------------- robots -------------------------------- #
 
-    async def _robots_for(self, origin: str) -> RobotFileParser | None:
-        """Fetch and parse an origin's robots.txt. None means no restrictions.
-
-        Note that stdlib ``RobotFileParser`` resolves conflicts by **first match**,
-        while the de-facto standard most crawlers follow is longest match. So a
-        file reading ``Disallow: /`` then ``Allow: /public`` is treated here as
-        blanket-disallowed, where Google would read ``/public`` as permitted.
-        That is stricter than the site owner intended, and deliberately left
-        alone: erring toward not fetching is the right direction for this project,
-        and a hand-rolled matcher is a poor thing to be wrong about.
-        """
+    async def _robots_for(self, origin: str) -> RobotsRules | None:
+        """Fetch and parse an origin's robots.txt. None means no restrictions."""
         try:
             # Through _send: robots.txt is a network request like any other and
             # is subject to the same per-host rate limit.
@@ -214,9 +205,7 @@ class PoliteClient:
             if urlparse(origin).netloc in ROBOTS_EXEMPT_HOSTS:
                 log.debug("%s: gateway-auth'd robots.txt, vetted public API", origin)
                 return None
-            parser = RobotFileParser()
-            parser.disallow_all = True
-            return parser
+            return _disallow_all()
         if resp.status_code == 429 or resp.status_code >= 500:
             # RFC 9309: robots.txt the server cannot serve means complete
             # disallow. Read as "no rules", a throttled Workday robots.txt let
@@ -226,9 +215,7 @@ class PoliteClient:
         if resp.status_code != 200:
             # Any other answer, 404 above all, means the site states no rules.
             return None
-        parser = RobotFileParser()
-        parser.parse(resp.text.splitlines())
-        return parser
+        return RobotsRules.parse(resp.text, self._user_agent)
 
     async def allowed(self, url: str) -> bool:
         """Would robots.txt let us fetch this URL?
@@ -248,10 +235,8 @@ class PoliteClient:
         async with lock:
             if origin not in self._robots:
                 self._robots[origin] = await self._robots_for(origin)
-        parser = self._robots[origin]
-        if parser is None:
-            return True
-        return parser.can_fetch(self._user_agent, url)
+        rules = self._robots[origin]
+        return rules is None or rules.can_fetch(url)
 
     # ------------------------------ retry -------------------------------- #
 
@@ -347,7 +332,65 @@ class PoliteClient:
             raise SourceUnavailable(f"{url} did not return JSON: {exc}") from exc
 
 
-def _disallow_all() -> RobotFileParser:
-    parser = RobotFileParser()
-    parser.disallow_all = True
-    return parser
+class RobotsRules:
+    """The robots.txt rules that apply to us, matched per RFC 9309.
+
+    Replaces stdlib ``RobotFileParser``, which reads ``*`` and ``$`` as literal
+    characters. It ignored rules like ``Disallow: /*?sort=``, so we fetched what
+    a site had disallowed, and refused what ``Allow: /*/careersmarketplace``
+    permits (Kyndryl's board, 2026-12-21). It also took the first matching rule,
+    where RFC 9309 takes the longest, with Allow winning a tie.
+    """
+
+    def __init__(self, rules: list[tuple[str, bool]]):
+        self._rules = [(len(path), allow, _rule_regex(path)) for path, allow in rules]
+
+    @classmethod
+    def parse(cls, text: str, user_agent: str) -> RobotsRules:
+        """Keep the group naming our product token, else the ``*`` group.
+
+        Groups naming the same agent merge (RFC 9309 2.2.1). A group with no
+        rules still counts as ours, so an empty one is "allow all", not "*".
+        """
+        ours = _product_token(user_agent)
+        groups: dict[str, list[tuple[str, bool]]] = {}
+        agents: list[str] = []
+        in_rules = False
+        for line in text.lstrip("\ufeff").splitlines():
+            key, _, value = line.split("#", 1)[0].partition(":")
+            key, value = key.strip().lower(), value.strip()
+            if key == "user-agent":
+                if in_rules:
+                    agents, in_rules = [], False
+                agents.append(_product_token(value))
+                groups.setdefault(agents[-1], [])
+            elif key in ("allow", "disallow") and agents:
+                in_rules = True
+                if value:  # an empty Disallow allows everything
+                    for agent in agents:
+                        groups[agent].append((value, key == "allow"))
+        return cls(groups.get(ours, groups.get("*", [])))
+
+    def can_fetch(self, url: str) -> bool:
+        parts = urlsplit(url)
+        path = unquote(parts.path or "/") + (f"?{unquote(parts.query)}" if parts.query else "")
+        best = (-1, True)  # no matching rule: allowed
+        for length, allow, regex in self._rules:
+            if (length, allow) > best and regex.match(path):
+                best = (length, allow)
+        return best[1]
+
+
+def _product_token(user_agent: str) -> str:
+    return user_agent.split("/", 1)[0].strip().lower()
+
+
+def _rule_regex(path: str) -> re.Pattern[str]:
+    """``*`` matches any run of characters; a trailing ``$`` anchors the end."""
+    anchored = path.endswith("$")
+    body = unquote(path[:-1] if anchored else path)
+    return re.compile(".*".join(map(re.escape, body.split("*"))) + (r"\Z" if anchored else ""))
+
+
+def _disallow_all() -> RobotsRules:
+    return RobotsRules([("/", False)])
