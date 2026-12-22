@@ -18,12 +18,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
+from sqlalchemy import select, update
 
 from . import db
 from .config import Profile, Target
 from .http import PoliteClient, RobotsDisallowed, SourceUnavailable
 from .matching.scorer import RuleAudit, audit_rules, score_job
-from .models import Company, Job, Run
+from .models import Company, Job, Run, utcnow
 from .sources.registry import ADDRESSED_BY_URL, DESCRIBED_ON_DEMAND, fetch_target, resolve
 
 log = logging.getLogger(__name__)
@@ -614,6 +615,59 @@ async def run_contacts(
 # Score bands for the summary: a score at or above each floor falls in the next band.
 _BAND_FLOORS = (1, 50, 70, 90)
 _BANDS = ("0", "1-49", "50-69", "70-89", "90+")
+
+
+FREEHIRE_JOB_URL = "https://freehire.me/api/v1/jobs/{}"
+_FREEHIRE_GO = re.compile(r"^https://freehire\.me/api/v1/go/([^/?#]+)")
+
+
+async def run_recheck(min_score: int, *, dry_run: bool = False) -> dict:
+    """Close FreeHire jobs that FreeHire itself has since closed.
+
+    A scan notices a FreeHire job is gone only once the search has stopped
+    listing it for two scans, while Foundit, LinkedIn and Unstop postings often
+    last a day or two: 33 of the 432 FreeHire rows on the 2026-12-21 shortlist
+    were closed on FreeHire the next day. Asking for each row by its slug is
+    exact, and never touches the boards behind it.
+    """
+    with db.session_scope() as session:
+        rows = session.execute(
+            select(Job.id, Job.url).where(
+                Job.closed_at.is_(None),
+                Job.source.like("freehire%"),
+                Job.fit_score >= min_score,
+            )
+        ).all()
+    slugs = {job_id: m.group(1) for job_id, url in rows if (m := _FREEHIRE_GO.match(url))}
+    closed: list[int] = []
+    failed = 0
+
+    # FreeHire allows guests 300 requests a minute (llms.txt); 4 a second stays
+    # under that and checks ~900 rows in about four minutes.
+    async with PoliteClient(requests_per_second=4) as client:
+
+        async def check(job_id: int, slug: str) -> None:
+            nonlocal failed
+            try:
+                payload = await client.get_json(FREEHIRE_JOB_URL.format(slug), use_cache=False)
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (404, 410):
+                    closed.append(job_id)
+                else:
+                    failed += 1
+                return
+            except (httpx.HTTPError, SourceUnavailable, RobotsDisallowed):
+                failed += 1
+                return
+            if ((payload or {}).get("data") or {}).get("closed_at"):
+                closed.append(job_id)
+
+        await asyncio.gather(*(check(job_id, slug) for job_id, slug in slugs.items()))
+
+    if closed and not dry_run:
+        with db.session_scope() as session:
+            session.execute(update(Job).where(Job.id.in_(closed)).values(closed_at=utcnow()))
+    return {"checked": len(slugs), "closed": len(closed), "failed": failed}
 
 
 def run_score(profile: Profile, *, dry_run: bool = False) -> dict:

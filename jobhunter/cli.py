@@ -639,6 +639,24 @@ def purge(
 
 
 @app.command()
+def recheck(
+    min_score: int = typer.Option(
+        50, "--min-score", help="Only recheck jobs at or above this score."
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Report only, close nothing."),
+) -> None:
+    """Close FreeHire jobs that FreeHire has closed since the scan. Run before export."""
+    db.init_db()
+    with console.status("asking FreeHire about each job…"):
+        result = asyncio.run(pipeline.run_recheck(min_score, dry_run=dry_run))
+    verb = "would close" if dry_run else "closed"
+    console.print(
+        f"checked {result['checked']:,} FreeHire jobs · {verb} [bold]{result['closed']:,}[/]"
+        + (f" · [yellow]{result['failed']} failed[/]" if result["failed"] else "")
+    )
+
+
+@app.command()
 def prune(
     closed_before: str = typer.Option(
         "30d",
