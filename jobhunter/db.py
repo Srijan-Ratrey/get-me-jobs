@@ -160,6 +160,12 @@ def upsert_job(s: Session, company: Company, raw: RawJob) -> tuple[Job, bool]:
     if job is not None:
         job.last_seen = utcnow()
         job.closed_at = None  # reappeared -> reopen
+        # A repost under a new link matches the old row by hash, and the old
+        # link is dead: 15 of 33 dead FreeHire links on the 2026-12-21 shortlist
+        # had a live repost. Same source only, so a board and FreeHire carrying
+        # one posting do not swap links every scan.
+        if raw.source == job.source and raw.url != job.url:
+            job.url, job.external_id = raw.url, raw.external_id
         # A longer description replaces a shorter one: Oracle stores a one-line
         # summary for postings past its detail cap, and the full text that a
         # later scan fetches must not be thrown away for it.

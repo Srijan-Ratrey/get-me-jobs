@@ -557,3 +557,26 @@ def test_prune_deletes_long_closed_jobs_but_keeps_recent_open_and_marked_ones(se
     assert db.prune_closed_jobs(session, cutoff) == 1
     session.expire_all()
     assert {j.title for j in session.query(Job)} == {"marked", "recent", "open"}
+
+
+def test_a_repost_from_the_same_source_takes_the_new_link(session):
+    acme = db.upsert_company(session, Target(name="Acme"))
+    job, _ = db.upsert_job(
+        session, acme, raw("Data Analyst", source="freehire:foundit", url="https://f/go/old")
+    )
+    again, is_new = db.upsert_job(
+        session,
+        acme,
+        raw("Data Analyst", source="freehire:foundit", url="https://f/go/new", external_id="2"),
+    )
+    assert again.id == job.id and not is_new
+    assert (job.url, job.external_id) == ("https://f/go/new", "2")
+
+
+def test_the_same_posting_from_another_source_keeps_its_link(session):
+    acme = db.upsert_company(session, Target(name="Acme"))
+    job, _ = db.upsert_job(session, acme, raw("Data Analyst", url="https://board/1"))
+    db.upsert_job(
+        session, acme, raw("Data Analyst", source="freehire:greenhouse", url="https://f/go/x")
+    )
+    assert job.url == "https://board/1"
