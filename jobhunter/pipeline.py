@@ -46,8 +46,6 @@ def resolve_since(value: str | None) -> datetime | None:
     raw = value.strip().lower()
 
     if raw in {"last-scan", "last", "lastscan"}:
-        from sqlalchemy import select
-
         with db.session_scope() as session:
             return session.scalar(
                 select(Run.started_at)
@@ -332,7 +330,6 @@ def _employer_behind_host(session, host: str) -> tuple[str, str | None]:
     employer split into several ("…oraclecloud.com/CX" and "…/CX_3002" are both
     Zensar), each with its own cooldown.
     """
-    from sqlalchemy import select
 
     from .config import domain_from_url
     from .contacts.finder import registrable_domain
@@ -493,7 +490,6 @@ async def run_contacts(
     missing domain is inferred from the company's own postings when one matches
     its name, and saved, since Tier 1 can do nothing without it.
     """
-    from sqlalchemy import select
 
     from .contacts.finder import find_contacts, infer_domain
     from .models import Suppression, hash_email
@@ -672,7 +668,6 @@ async def run_recheck(min_score: int, *, dry_run: bool = False) -> dict:
 
 def run_score(profile: Profile, *, dry_run: bool = False) -> dict:
     """Rescore every open job. Returns a summary, including the disqualified tally."""
-    from sqlalchemy import select
 
     scored = 0
     disqualified = 0
@@ -695,7 +690,6 @@ def run_score(profile: Profile, *, dry_run: bool = False) -> dict:
 
 def run_filter_audit(profile: Profile, *, examples: int = 3) -> list[RuleAudit]:
     """Price every hard rule against the open jobs. Read-only."""
-    from sqlalchemy import select
     from sqlalchemy.orm import joinedload
 
     with db.session_scope() as session:
