@@ -143,17 +143,20 @@ def test_close_unseen_jobs_closes_only_jobs_missed_by_recent_runs(session):
     gone.last_seen = now - timedelta(days=20)  # board 404ing since
     kept.last_seen = now
 
-    # One finished run is not enough history to judge by.
-    session.add(Run(started_at=now - timedelta(days=4), finished_at=now - timedelta(days=4)))
+    # The scan in progress, whose sweep this is, is not finished yet.
+    session.add(Run(started_at=now - timedelta(hours=1)))
     session.flush()
-    assert db.close_unseen_jobs(session) == 0
+    assert db.close_unseen_jobs(session) == 0  # no earlier scan to judge by
 
-    session.add(Run(started_at=now - timedelta(days=2), finished_at=now - timedelta(days=2)))
-    session.add(Run(started_at=now - timedelta(days=1)))  # unfinished: ignored
+    previous = now - timedelta(days=1)
+    seen_last_scan, _ = db.upsert_job(session, company, raw("Analyst"))
+    seen_last_scan.last_seen = previous + timedelta(minutes=5)  # then dropped today
+    session.add(Run(started_at=previous, finished_at=previous + timedelta(minutes=30)))
     session.flush()
-    assert db.close_unseen_jobs(session) == 1
+    assert db.close_unseen_jobs(session) == 1  # this scan and the last both missed it
     assert gone.closed_at is not None
     assert kept.closed_at is None
+    assert seen_last_scan.closed_at is None  # missed by this scan only
 
 
 def test_a_partial_scan_does_not_count_toward_closing_unseen_jobs(session):
