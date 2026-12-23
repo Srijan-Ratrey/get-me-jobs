@@ -263,19 +263,23 @@ def described_postings(s: Session, sources: Iterable[str]) -> dict[str, set[str]
 
 
 def close_unseen_jobs(s: Session, runs_back: int = 2) -> int:
-    """Close open jobs that no scan has seen since the Nth most recent finished run.
+    """Close open jobs missing from the last ``runs_back`` full scans, this one included.
 
     ``close_stale_jobs`` only runs after a successful fetch, so a board that
     starts 404ing (company moved ATS) keeps its jobs open forever — and they go
     on feeding the shortlist and the sender. Counting runs rather than days
     keeps this independent of how often scans happen. Only call it from a scan
     that covered every target, or a filtered scan will close the rest.
+
+    It runs before the calling scan is marked finished, so that scan is one of
+    the ``runs_back`` and only ``runs_back - 1`` finished ones are looked up.
+    Counting finished scans alone kept removed jobs listed for a scan extra.
     """
     cutoff = s.scalar(
         select(Run.started_at)
         .where(Run.kind == "scan", Run.finished_at.is_not(None))
         .order_by(Run.started_at.desc())
-        .offset(runs_back - 1)
+        .offset(runs_back - 2)
         .limit(1)
     )
     if cutoff is None:
