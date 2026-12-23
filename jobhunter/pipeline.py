@@ -134,6 +134,11 @@ def candidate_slugs(target: Target, *, limit: int = 2) -> list[str]:
     return [g for g in dict.fromkeys(guesses) if g not in _GENERIC_LABELS and len(g) > 2][:limit]
 
 
+# Their boards are named by URL, not slug: SuccessFactors turned the guess
+# "gr8tech" into https://gr8tech, and the rest re-fetch the dead careers URL.
+_BOARD_URL_ATS = frozenset({"workday", "oracle", "successfactors", "zoho_recruit"})
+
+
 async def probe_ats_slugs(client: PoliteClient, target: Target) -> tuple[str, str, int] | None:
     """Ask each ATS directly whether it hosts a board for this company.
 
@@ -145,6 +150,8 @@ async def probe_ats_slugs(client: PoliteClient, target: Target) -> tuple[str, st
 
     for slug in candidate_slugs(target):
         for ats, adapter in BY_NAME.items():
+            if ats in _BOARD_URL_ATS:
+                continue
             if getattr(adapter, "is_catalogue", False):
                 # A keyword search, not a board: any company name "finds" jobs
                 # there, so a hit would record a search as the company's ATS.

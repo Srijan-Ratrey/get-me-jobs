@@ -614,3 +614,25 @@ def test_append_quotes_anything_yaml_would_retype(tmp_path, token):
     path.write_text("companies:\n  - name: Existing\n")
     append_targets(path, [Target(name=f"Co {token}", ats="lever", ats_token=token)])
     assert load_targets(path)[-1].ats_token == token
+
+
+async def test_probe_skips_boards_named_by_url(monkeypatch):
+    """A guessed slug is not a board URL: SuccessFactors probed https://gr8tech."""
+    from jobhunter.config import Target
+    from jobhunter.pipeline import _BOARD_URL_ATS, probe_ats_slugs
+    from jobhunter.sources import registry
+
+    tried = []
+
+    class Stub:
+        def __init__(self, name):
+            self.name = name
+
+        async def fetch(self, client, target):
+            tried.append(self.name)
+            return []
+
+    monkeypatch.setattr(registry, "BY_NAME", {n: Stub(n) for n in registry.BY_NAME})
+    assert await probe_ats_slugs(None, Target(name="GR8 Tech")) is None
+    assert "greenhouse" in tried
+    assert not set(tried) & _BOARD_URL_ATS
