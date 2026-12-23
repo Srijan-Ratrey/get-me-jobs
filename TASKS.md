@@ -4,8 +4,7 @@
 > level, `scan → score → contacts → export` working end to end against live boards. The one
 > exception is `smartrecruiters.py`, which cannot be built compliantly (see 1.6).
 >
-> Phases 2–4 are not started, except the unknown-ATS report, which fell out of building
-> `jobhunter resolve`.
+> Phases 2–4 are partly done: the ticked items below are built, the unticked ones are open.
 
 Work top to bottom. Each task lists the spec to read first and acceptance criteria that must pass
 before moving on. Don't batch phases — Phase 1 should run end-to-end before Phase 2 starts.
@@ -155,6 +154,12 @@ networking disabled to confirm.
 - [x] Unknown-ATS fingerprint log → a report of which adapter to build next
       (`jobhunter resolve` writes `unresolved-companies.md`, with a tally naming which
       missing adapter would unlock the most companies)
+- [x] robots.txt matched per RFC 9309 (longest match wins, `*` and `$` patterns), replacing
+      the stdlib parser's first-match behaviour (2026-12-21, #38)
+- [x] `jobhunter recheck`: close FreeHire jobs FreeHire has since closed, and follow reposts
+      to their new link, so the shortlist stops carrying dead links (2026-12-22, #39)
+- [ ] Avature adapter. Kyndryl moved its board to `kyndryl.avature.net` and is paused until
+      one exists.
 
 ## Phase 3 — Workflow
 
@@ -172,7 +177,9 @@ networking disabled to confirm.
       for the honest limits of the targeting.
 - [ ] Resume gap analysis: profile vs. posting requirements, with concrete suggestions
 - [ ] Application tracker: status transitions, follow-up reminders (one follow-up, 7 days)
-- [ ] `prune --older-than 365d` for retention compliance
+- [ ] Retention: delete contacts and outreach records older than 365 days. Job postings are
+      covered: `jobhunter prune --closed-before 30d` deletes long-closed jobs nobody applied
+      to or wrote about (2026-12-19, #37).
 - [ ] Scheduled daily run emailing a digest of new high-fit roles
 
 ## Phase 4 — Surface
