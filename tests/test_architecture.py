@@ -42,6 +42,7 @@ LAYERS: dict[str, int] = {
     "sources.zoho_recruit": 3,
     "sources.careers_page": 3,
     "contacts.finder": 3,
+    "matching.gaps": 3,
     "contacts.importer": 3,
     "outreach.drafter": 3,
     "sources.registry": 4,

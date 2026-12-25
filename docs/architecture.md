@@ -18,7 +18,7 @@ L6  pipeline                run_scan / run_score / run_resolve / run_contacts
 L5  harvest   export   outreach.sender
 L4  sources.registry        outreach.policy
 L3  sources.{greenhouse,lever,ashby,workable,freehire,careers_page}
-    contacts.{finder,importer}       outreach.drafter
+    contacts.{finder,importer}       outreach.drafter   matching.gaps
 L2  sources.base   matching.scorer
     contacts.{scraper,patterns,verify}
 L1  http     db             google_auth   shared OAuth for send + sheets
@@ -72,6 +72,7 @@ data/*.jsonl ──► harvest ──► candidate ATS tokens          db.upsert
 | `contacts/scraper` | 2 | Tier 1, published addresses | yes |
 | `contacts/patterns` | 2 | Tier 2, name → candidate addresses | yes |
 | `contacts/verify` | 2 | Tier 3, MX + catch-all + RCPT | yes |
+| `matching/gaps` | 3 | `skill_gaps(descriptions, have)` → skills postings ask for that the profile lacks | yes — pure function |
 | `sources/*` | 3 | one ATS each, ~40-80 lines, returns `list[RawJob]` | yes — never touch the DB |
 | `contacts/finder` | 3 | runs the three tiers in order, stops early | yes |
 | `contacts/importer` | 3 | hand-researched HR CSV → `Contact` rows | needs `db` |

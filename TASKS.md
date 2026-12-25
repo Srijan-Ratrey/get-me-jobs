@@ -175,7 +175,9 @@ networking disabled to confirm.
       Gated on the company having open postings — that published hiring intent is the
       lawful basis, so a company with none is never written to. See docs/compliance.md
       for the honest limits of the targeting.
-- [ ] Resume gap analysis: profile vs. posting requirements, with concrete suggestions
+- [x] Resume gap analysis: `jobhunter gaps` counts the skills the shortlist's postings ask for
+      that the profile does not list, from a fixed vocabulary in `matching/gaps.py`
+      (2026-12-25). Per-posting suggestions are still open.
 - [ ] Application tracker: status transitions, follow-up reminders (one follow-up, 7 days)
 - [ ] Retention: delete contacts and outreach records older than 365 days. Job postings are
       covered: `jobhunter prune --closed-before 30d` deletes long-closed jobs nobody applied
