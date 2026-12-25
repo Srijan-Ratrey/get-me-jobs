@@ -111,7 +111,7 @@ async def test_missing_robots_means_unrestricted(tmp_path):
 
 @respx.mock
 @pytest.mark.parametrize("status", [429, 503])
-async def test_robots_the_server_cannot_serve_disallows(tmp_path, status):
+async def test_robots_the_server_cannot_serve_disallows(tmp_path, status, captured_sleeps):
     """A throttled robots.txt is not a missing one: Workday's 429 hid Citi's rules."""
     respx.get(f"{ORIGIN}/robots.txt").respond(status)
     route = respx.get(f"{ORIGIN}/data").respond(200, text="should not be fetched")
@@ -124,7 +124,24 @@ async def test_robots_the_server_cannot_serve_disallows(tmp_path, status):
 
 
 @respx.mock
-async def test_robots_that_cannot_be_reached_disallows(tmp_path):
+async def test_a_throttled_robots_txt_is_retried(tmp_path, captured_sleeps):
+    """One 429 at scan start cost 17 Workday boards the whole run (2026-12-21)."""
+    robots = respx.get(f"{ORIGIN}/robots.txt")
+    robots.side_effect = [
+        httpx.Response(429, headers={"Retry-After": "5"}),
+        httpx.Response(200, text="User-agent: *\nDisallow: /private"),
+    ]
+    respx.get(f"{ORIGIN}/data").respond(200, text="ok")
+
+    async with PoliteClient(cache_dir=tmp_path, cache_ttl=0, requests_per_second=1000) as client:
+        assert await client.get(f"{ORIGIN}/data") == "ok"
+        assert not await client.allowed(f"{ORIGIN}/private")
+    assert robots.call_count == 2
+    assert captured_sleeps[0] == 5  # Retry-After, not our backoff
+
+
+@respx.mock
+async def test_robots_that_cannot_be_reached_disallows(tmp_path, captured_sleeps):
     """A robots.txt timing out under load must not open every board on the host."""
     respx.get(f"{ORIGIN}/robots.txt").mock(side_effect=httpx.ConnectTimeout("slow"))
     route = respx.get(f"{ORIGIN}/data").respond(200, text="should not be fetched")
