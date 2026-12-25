@@ -23,8 +23,9 @@ from sqlalchemy import select, update
 from . import db
 from .config import Profile, Target
 from .http import PoliteClient, RobotsDisallowed, SourceUnavailable
-from .matching.scorer import RuleAudit, audit_rules, score_job
-from .models import Company, Job, Run, utcnow
+from .matching.gaps import skill_gaps
+from .matching.scorer import RuleAudit, audit_rules, matches_location, score_job
+from .models import STUB_DESCRIPTION_CHARS, Application, Company, Job, Run, company_key, utcnow
 from .sources.registry import ADDRESSED_BY_URL, DESCRIBED_ON_DEMAND, fetch_target, resolve
 
 log = logging.getLogger(__name__)
@@ -693,6 +694,41 @@ def run_score(profile: Profile, *, dry_run: bool = False) -> dict:
             buckets[_BANDS[bisect.bisect_right(_BAND_FLOORS, score.total)]] += 1
 
     return {"scored": scored, "disqualified": disqualified, "buckets": buckets}
+
+
+def run_gaps(profile: Profile, min_score: int) -> tuple[int, list[tuple[str, int]]]:
+    """Skills the shortlist's jobs ask for that the profile lacks: (jobs read, gaps).
+
+    Same jobs as the shortlist: open, not applied to, in the profile's
+    locations. A role posted once per city counts once, or Bjak's 23 copies of
+    one ad would outvote everyone. Stub descriptions are skipped, since a
+    two-line ad names no skills and would only shrink every share.
+    """
+    texts: dict[tuple[str, str], str] = {}
+    with db.session_scope() as session:
+        rows = session.execute(
+            select(Job, Company.name)
+            .join(Company, Job.company_id == Company.id)
+            .where(
+                Job.closed_at.is_(None),
+                Job.fit_score >= min_score,
+                Job.id.not_in(select(Application.job_id)),
+            )
+        )
+        for job, company in rows:
+            text = job.description or ""
+            if len(text.strip()) < STUB_DESCRIPTION_CHARS:
+                continue
+            if profile.locations and not matches_location(
+                job.location, job.remote, profile.locations, job.description
+            ):
+                continue
+            texts.setdefault((company_key(company), job.canonical_title or job.title.lower()), text)
+
+    have = set(profile.nice_to_have_keywords)
+    for must in profile.must_have_keywords:
+        have |= set(must.split("|"))
+    return len(texts), skill_gaps(list(texts.values()), have)
 
 
 def run_filter_audit(profile: Profile, *, examples: int = 3) -> list[RuleAudit]:

@@ -506,6 +506,37 @@ def score(
 
 
 @app.command()
+def gaps(
+    profile_path: Path = typer.Option(PROFILE_YAML, "--profile", help="Profile YAML."),
+    min_score: int = typer.Option(50, "--min-score", help="Same cut as the shortlist."),
+    top: int = typer.Option(25, "--top", help="How many skills to show."),
+) -> None:
+    """Skills the jobs that fit you ask for and profile.yaml does not list."""
+    _require(profile_path, "its skills are what is subtracted")
+    profile = load_profile(profile_path)
+    db.init_db()
+
+    read, found = pipeline.run_gaps(profile, min_score)
+    if not read:
+        console.print(f"No open jobs scoring {min_score}+ with a description. Run scan and score.")
+        return
+    table = Table(
+        title=f"Skills asked for by {read} roles scoring {min_score}+, not in your profile",
+        header_style="bold",
+    )
+    table.add_column("Skill")
+    table.add_column("Roles", justify="right")
+    table.add_column("Share", justify="right")
+    for skill, count in found[:top]:
+        table.add_row(skill, str(count), f"{count / read:.0%}")
+    console.print(table)
+    console.print(
+        "[dim]Have one already? Add it to nice_to_have_keywords in profile.yaml "
+        "and it scores, and leaves this list.[/]"
+    )
+
+
+@app.command()
 def audit(
     profile_path: Path = typer.Option(PROFILE_YAML, "--profile", help="Profile YAML."),
     examples: int = typer.Option(3, "--examples", help="Best zeroed postings to show per rule."),

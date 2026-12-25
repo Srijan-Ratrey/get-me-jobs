@@ -120,6 +120,7 @@ uv run jobhunter scan            # fetch jobs from all targets
 uv run jobhunter score           # rescore jobs against profile.yaml
 uv run jobhunter recheck         # close FreeHire jobs FreeHire has since closed (before export)
 uv run jobhunter audit           # what each hard rule zeroed, and what it cost
+uv run jobhunter gaps            # skills the jobs that fit you ask for and your profile lacks
 uv run jobhunter contacts        # resolve contacts for companies with open jobs
 uv run jobhunter list --min-score 55 --since last-scan --why
 uv run jobhunter export out.xlsx --posted-within 30d
