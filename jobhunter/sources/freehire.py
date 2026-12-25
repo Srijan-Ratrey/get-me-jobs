@@ -95,7 +95,11 @@ class FreeHireSource:
                     seen.add(raw.url)
                     jobs.append(raw)
             total = (payload.get("meta") or {}).get("total")
-            if len(rows) < PAGE_SIZE or (total is not None and (page + 1) * PAGE_SIZE >= total):
+            # A page can come back a row short when a posting closes mid-paging:
+            # 99 rows with 1,500 still to come stopped ml_ai at 199 of 1,697
+            # (2026-12-25). So the total decides; page size only without one.
+            last = (page + 1) * PAGE_SIZE >= total if total is not None else len(rows) < PAGE_SIZE
+            if not rows or last:
                 break
         else:
             log.warning(

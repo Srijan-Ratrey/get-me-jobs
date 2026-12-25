@@ -271,6 +271,29 @@ async def test_pagination_stops_on_a_short_page(client):
 
 
 @respx.mock
+async def test_a_page_one_row_short_is_not_the_end(client):
+    """A posting closing mid-paging shortened a page to 99 and ended the search."""
+    allow_robots()
+
+    def rows(start, n):
+        return [
+            {"title": f"Role {i}", "company": "A", "source": "greenhouse", "url": f"https://x/{i}"}
+            for i in range(start, start + n)
+        ]
+
+    route = respx.get(url__startswith=SEARCH)
+    route.side_effect = [
+        respx.MockResponse(200, json=page(rows(0, 100), total=250)),
+        respx.MockResponse(200, json=page(rows(100, 99), total=249)),
+        respx.MockResponse(200, json=page(rows(199, 50), total=249)),
+    ]
+    async with client as c:
+        jobs = await FreeHireSource().fetch(c, target())
+    assert len(jobs) == 249
+    assert route.call_count == 3
+
+
+@respx.mock
 async def test_pagination_respects_the_page_cap(client, caplog):
     allow_robots()
     full = [
