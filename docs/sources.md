@@ -588,6 +588,13 @@ The adapter therefore validates parameter names against `KNOWN_PARAMS` before se
 `meta.ignored_params` on every response, warning loudly on either. Always read filter values from
 `/api/v1/jobs/facets` rather than inventing them.
 
+**Paging.** The API never serves past `offset + limit = 10,000`, so a search with more results
+than that is cut off however many pages are asked for. Split it instead: on 2026-12-25 the five
+India ML/data categories together had 13,165 results, but the largest alone had 4,120, so one
+target per category reads all of them. Pages are not always full: one came back with 99 rows
+because a posting closed between requests, with 1,500 results still to go. So `meta.total`
+decides when the search has ended, not the size of a page.
+
 **Reposts.** FreeHire re-stamps `posted_at` when a company reposts and flags it in
 `reality.fake_freshness`. Trusting the refreshed date would make a months-old listing look like it
 appeared today and silently defeat `--posted-within`, so a flagged row falls back to `created_at`.
