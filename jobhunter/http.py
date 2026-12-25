@@ -185,16 +185,33 @@ class PoliteClient:
     # ----------------------------- robots -------------------------------- #
 
     async def _robots_for(self, origin: str) -> RobotsRules | None:
-        """Fetch and parse an origin's robots.txt. None means no restrictions."""
-        try:
-            # Through _send: robots.txt is a network request like any other and
-            # is subject to the same per-host rate limit.
-            resp = await self._send(f"{origin}/robots.txt", timeout=10.0)
-        except httpx.HTTPError as exc:
-            # Unreachable is not "no rules" either, for the same reason as a 429
-            # below: a timeout under load would otherwise open every board on
-            # the host, disallowed ones included, for the rest of the run.
-            log.warning("%s: robots.txt unreachable (%s); not crawling it", origin, exc)
+        """Fetch and parse an origin's robots.txt. None means no restrictions.
+
+        Retried like any request: Workday throttles per IP across tenants, and
+        on 2026-12-21 a single 429 at the start of the scan cost 17 boards the
+        whole run. Only robots.txt still unreadable after the retries disallows.
+        """
+        for attempt in range(self._max_retries + 1):
+            delay = self._backoff_base**attempt
+            try:
+                # Through _send: robots.txt is a network request like any other
+                # and is subject to the same per-host rate limit.
+                resp = await self._send(f"{origin}/robots.txt", timeout=10.0)
+            except httpx.HTTPError as exc:
+                why = f"unreachable ({exc})"
+            else:
+                if resp.status_code != 429 and resp.status_code < 500:
+                    break
+                why = f"answered {resp.status_code}"
+                delay = self._retry_after_seconds(resp) or delay
+            if attempt < self._max_retries:
+                await asyncio.sleep(delay)
+        else:
+            # RFC 9309: robots.txt the server cannot serve means complete
+            # disallow. Read as "no rules", a throttled Workday robots.txt let
+            # test runs on 2026-12-09 read boards Citi and PwC disallow, and a
+            # timeout under load would open every board on the host.
+            log.warning("%s: robots.txt %s; not crawling it", origin, why)
             return _disallow_all()
         if resp.status_code in (401, 403):
             # An access-controlled robots.txt means the whole origin is off
@@ -205,12 +222,6 @@ class PoliteClient:
             if urlparse(origin).netloc in ROBOTS_EXEMPT_HOSTS:
                 log.debug("%s: gateway-auth'd robots.txt, vetted public API", origin)
                 return None
-            return _disallow_all()
-        if resp.status_code == 429 or resp.status_code >= 500:
-            # RFC 9309: robots.txt the server cannot serve means complete
-            # disallow. Read as "no rules", a throttled Workday robots.txt let
-            # test runs on 2026-12-09 read boards Citi and PwC disallow.
-            log.warning("%s: robots.txt answered %d; not crawling it", origin, resp.status_code)
             return _disallow_all()
         if resp.status_code != 200:
             # Any other answer, 404 above all, means the site states no rules.
