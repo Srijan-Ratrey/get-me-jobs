@@ -460,22 +460,21 @@ def test_a_catalogue_scan_never_closes_an_employers_other_jobs(tmp_path):
         assert backend.closed_at is None, "the search must not close jobs it never looked for"
 
 
-def test_a_row_with_no_company_name_falls_back_to_the_search_name(tmp_path):
+def test_a_row_with_no_company_name_is_one_job_whichever_search_finds_it(tmp_path):
+    """Split into five searches, each nameless posting was listed once per search."""
     from jobhunter import db
-    from jobhunter.models import Company, RawJob
-    from jobhunter.pipeline import _persist_catalogue
+    from jobhunter.models import Company, Job, RawJob
+    from jobhunter.pipeline import UNNAMED_EMPLOYER, _persist_catalogue
 
     db.init_db(f"sqlite+pysqlite:///{tmp_path / 'c3.db'}")
+    raw = RawJob(source="freehire:x", external_id="1", title="T", url="https://a/1")
     with db.session_scope() as session:
-        _persist_catalogue(
-            session,
-            target(),
-            [
-                RawJob(source="freehire:x", external_id="1", title="T", url="https://a/1"),
-            ],
-        )
+        _persist_catalogue(session, target(), [raw])
+        other = Target(name="FreeHire (India data_science)", ats="freehire")
+        _persist_catalogue(session, other, [raw])
     with db.session_scope() as session:
-        assert session.query(Company).filter(Company.name == "FreeHire (India ML)").count() == 1
+        assert [c.name for c in session.query(Company)] == [UNNAMED_EMPLOYER]
+        assert session.query(Job).count() == 1
 
 
 def test_a_tenant_host_given_as_the_employer_is_resolved_to_a_name(tmp_path):
