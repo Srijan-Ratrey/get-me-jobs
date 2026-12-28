@@ -293,6 +293,12 @@ class ScanResult:
     per_company: dict[str, dict] = field(default_factory=dict)
 
 
+# Not the search's name: content_hash includes the company, so splitting one
+# FreeHire search into five (2026-12-25) listed each nameless posting again
+# under every search that found it.
+UNNAMED_EMPLOYER = "Employer not named"
+
+
 def _persist_catalogue(session, target: Target, raws: list) -> tuple[int, int]:
     """File a catalogue source's postings under their real employers.
 
@@ -311,7 +317,7 @@ def _persist_catalogue(session, target: Target, raws: list) -> tuple[int, int]:
     hosts: dict[str, tuple[str, str | None]] = {}
     new_count = 0
     for raw in raws:
-        name = (raw.company_name or "").strip() or target.name
+        name = (raw.company_name or "").strip() or UNNAMED_EMPLOYER
         domain = None
         if _HOST_AS_NAME.fullmatch(name):
             host = name.split("/", 1)[0].lower()
