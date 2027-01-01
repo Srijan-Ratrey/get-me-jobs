@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ from pathlib import Path
 
 import httpx
 
-from .config import Profile, Target, append_targets, load_targets
+from .config import Profile, Target, append_targets, domain_from_url, load_targets
 from .http import PoliteClient, RobotsDisallowed
 from .matching.scorer import _contains_word, matches_location
 
@@ -261,6 +262,35 @@ def load_tokens(directory: str | Path, ats_names: Sequence[str]) -> dict[str, li
         data = json.loads(file.read_text(encoding="utf-8"))
         out[ats] = [str(t).strip() for t in data if str(t).strip()]
     return out
+
+
+# Hacker News job posts. Only YC companies can post them, and HN's official API
+# is open to bots (its robots.txt allows *.json), whereas ycombinator.com's terms
+# forbid scraping. That makes this the compliant way to hear about new YC
+# startups as they start hiring.
+HN_API = "https://hacker-news.firebaseio.com/v0"
+_HN_COMPANY = re.compile(r"\s+(?:\(YC\b|is hiring\b)", re.IGNORECASE)
+
+
+async def hn_hiring_targets(client: PoliteClient) -> list[Target]:
+    """Companies behind the current HN job posts, named by their careers URL.
+
+    A post links to a careers page, not a board, so the caller still has to
+    resolve it. A text-only post names no page and is skipped.
+    """
+    ids = await client.get_json(f"{HN_API}/jobstories.json", use_cache=False)
+    targets: list[Target] = []
+    for item_id in ids or []:
+        try:
+            item = await client.get_json(f"{HN_API}/item/{item_id}.json") or {}
+        except (RobotsDisallowed, httpx.HTTPError, ValueError) as exc:
+            log.warning("HN item %s: %s", item_id, type(exc).__name__)
+            continue
+        url, title = item.get("url"), item.get("title") or ""
+        name = _HN_COMPANY.split(title, maxsplit=1)[0].strip()
+        if url and name and not item.get("dead") and not item.get("deleted"):
+            targets.append(Target(name=name, careers_url=url, domain=domain_from_url(url)))
+    return targets
 
 
 # --------------------------------------------------------------------------- #

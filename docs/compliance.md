@@ -21,6 +21,8 @@ profile, and the code should make that hard to build by accident.
 | Company careers pages | **Use, respecting robots.txt** | Public pages a company wants indexed. Honour their crawl directives. |
 | LinkedIn, Indeed, Glassdoor, ZipRecruiter | **Do not scrape** | ToS explicitly prohibit automated collection, and they enforce it. `hiQ v. LinkedIn` established that scraping public data isn't a *CFAA* violation, but it left breach-of-contract and state-law claims alive — and they'll block you long before any of that matters. Use their official APIs or paid partners if you need this data. |
 | FreeHire (`freehire.me`) public JSON API | **Use freely** | `robots.txt` explicitly asks bots to read the API instead of the pages, and requests a self-identifying User-Agent — which is what we send. Unauthenticated, documented rate budget, OpenAPI spec. Verified 2026-09-01. |
+| Y Combinator (`ycombinator.com`, `workatastartup.com`) | **Do not scrape** | `robots.txt` allows the job pages, but the terms of use forbid "any data mining, robots, scraping or similar data gathering", and forbid evading a block. Their Algolia search API is the same data and falls under the same terms. Verified 2027-01-01. |
+| Hacker News official API (`hacker-news.firebaseio.com`) | **Use freely** | Published for public use; `robots.txt` allows `*.json`. Only YC companies can post HN job stories, so `harvest --from-hn` reads them to find new YC startups, then reads each startup's own ATS board. Verified 2027-01-01. |
 | Aggregators reselling scraped listings | **Check individually** | Many prohibit redistribution. FreeHire above is the vetted exception; it links out to each employer's own ATS posting. |
 
 Implementation requirements:

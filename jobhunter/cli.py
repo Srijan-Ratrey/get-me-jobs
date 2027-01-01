@@ -287,6 +287,12 @@ def harvest(
         Path(".harvest-state.jsonl"), "--state", help="Resume log. Delete it to start over."
     ),
     dry_run: bool = typer.Option(False, "--dry-run", help="Report only, write nothing."),
+    from_hn: bool = typer.Option(
+        False,
+        "--from-hn",
+        help="Probe the boards of companies in Hacker News's job posts (YC startups) "
+        "instead of the token lists.",
+    ),
 ) -> None:
     """Probe published ATS board tokens and add the companies that hire in India."""
     if not profile_path.exists():
@@ -295,7 +301,16 @@ def harvest(
     profile = load_profile(profile_path)
 
     names = [a.strip().lower() for a in ats.split(",") if a.strip()]
-    tokens = harvest_module.load_tokens(tokens_dir, names)
+    if from_hn:
+        posts, tokens = asyncio.run(pipeline.hn_board_tokens())
+        tokens = {k: v for k, v in tokens.items() if k in names}
+        console.print(
+            f"{posts} Hacker News job posts · {sum(map(len, tokens.values()))} boards found"
+        )
+        if not tokens:
+            return
+    else:
+        tokens = harvest_module.load_tokens(tokens_dir, names)
     if not tokens:
         console.print(
             f"[red]No token lists found in {tokens_dir}.[/] Expected files like "
