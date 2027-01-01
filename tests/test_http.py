@@ -442,3 +442,20 @@ def test_blank_line_does_not_end_a_group():
     robots = "User-agent: *\nAllow: /jobs\n\nDisallow: /"
     assert allowed(robots, "/jobs/Careers")
     assert not allowed(robots, "/recruit/Home")
+
+
+@respx.mock
+async def test_a_slow_host_waits_its_own_interval_despite_a_fast_global_rate(
+    tmp_path, allow_robots, captured_sleeps, monkeypatch
+):
+    """A host that throttles hard gets its own gap; the global rate cannot shorten it."""
+    monkeypatch.setitem(http_module.HOST_MIN_INTERVAL, "api.example.com", 10.0)
+    allow_robots(ORIGIN)
+    respx.get(f"{ORIGIN}/a").respond(200, text="a")
+    respx.get(f"{ORIGIN}/b").respond(200, text="b")
+
+    async with PoliteClient(requests_per_second=10_000, cache_dir=tmp_path, cache_ttl=0) as c:
+        await c.get(f"{ORIGIN}/a")
+        await c.get(f"{ORIGIN}/b")
+
+    assert captured_sleeps and max(captured_sleeps) > 9

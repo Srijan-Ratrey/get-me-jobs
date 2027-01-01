@@ -22,6 +22,7 @@ from .lever import LeverSource
 from .oracle import OracleSource
 from .successfactors import SuccessFactorsSource
 from .workable import WorkableSource
+from .workable_search import WorkableSearchSource
 from .workday import WorkdaySource
 from .zoho_recruit import ZohoRecruitSource
 
@@ -37,6 +38,7 @@ ADAPTERS: list[JobSource] = [
     SuccessFactorsSource(),
     ZohoRecruitSource(),
     FreeHireSource(),
+    WorkableSearchSource(),
 ]
 
 # Adapters that spend one request per posting on its description. The scan tells

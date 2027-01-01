@@ -47,6 +47,12 @@ MAX_RETRY_AFTER_SECONDS = 60.0
 # for a host whose public API terms have actually been read.
 ROBOTS_EXEMPT_HOSTS = frozenset({"api.ashbyhq.com"})
 
+# Seconds between requests for hosts that throttle well below the global rate.
+# jobs.workable.com 429'd this IP after ~50 requests at 1/s on 2027-01-01 and
+# stayed blocked for minutes, taking the user's own browsing down with it.
+# Slower only, never faster: the global rate still applies if it is stricter.
+HOST_MIN_INTERVAL: dict[str, float] = {"jobs.workable.com": 10.0}
+
 
 class RobotsDisallowed(Exception):
     """Raised when robots.txt forbids the URL. Not an error to retry."""
@@ -177,7 +183,9 @@ class PoliteClient:
         """
         assert self._client is not None
         host = urlparse(url).netloc
-        bucket = self._buckets.setdefault(host, _HostBucket(self._min_interval))
+        bucket = self._buckets.setdefault(
+            host, _HostBucket(max(self._min_interval, HOST_MIN_INTERVAL.get(host, 0.0)))
+        )
         await bucket.acquire()
         async with self._sem:
             return await self._client.request(method, url, **kwargs)
