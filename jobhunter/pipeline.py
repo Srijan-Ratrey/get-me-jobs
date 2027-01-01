@@ -22,6 +22,7 @@ from sqlalchemy import select, update
 
 from . import db
 from .config import Profile, Target
+from .harvest import hn_hiring_targets
 from .http import PoliteClient, RobotsDisallowed, SourceUnavailable
 from .matching.gaps import skill_gaps
 from .matching.scorer import RuleAudit, audit_rules, matches_location, score_job
@@ -277,6 +278,22 @@ async def run_resolve(
         )
 
     return result
+
+
+async def hn_board_tokens() -> tuple[int, dict[str, list[str]]]:
+    """(HN job posts read, board tokens per ATS) for the companies behind them.
+
+    Resolved as a dry run: harvest, not resolve, decides what joins
+    companies.yaml, so a US-only startup is probed for India roles rather than
+    added outright.
+    """
+    async with PoliteClient() as client:
+        targets = await hn_hiring_targets(client)
+    result = await run_resolve(targets, dry_run=True)
+    tokens: dict[str, list[str]] = {}
+    for outcome in result.resolved:
+        tokens.setdefault(outcome.ats, []).append(outcome.token)
+    return len(targets), tokens
 
 
 def _error(company: str, exc: Exception) -> dict:

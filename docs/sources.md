@@ -521,6 +521,14 @@ interrupted. Token lists come from
 directory is **CC BY-NC 4.0** — fine to use locally, not ours to redistribute, so `data/` is
 gitignored.
 
+**`--from-hn`** takes its tokens from Hacker News job posts instead, which only YC companies can
+make — the compliant way to follow new YC startups, since ycombinator.com's terms forbid scraping
+(see `docs/compliance.md`). It reads `/v0/jobstories.json` and each `/v0/item/{id}.json` from the
+official API, takes the company from the title (text before `(YC …)` or `is hiring`), and runs the
+post's careers URL through `resolve` as a dry run. The resulting tokens go through the same India
+probe, so a US-only startup is not added. On 2027-01-01: 28 posts, 8 boards, none hiring in India —
+expect it to add a company rarely, and run it now and then rather than on every scan.
+
 **Step 2 — Detect SPA shells.** Compute the text-to-markup ratio. Under ~5% text, or fewer than
 ~200 characters of visible text on a page that should list jobs, means client-side rendering.
 Retry with Playwright if the `spa` extra is installed; otherwise record

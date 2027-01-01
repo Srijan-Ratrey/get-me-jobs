@@ -487,3 +487,37 @@ def test_load_tokens_reads_the_expected_filenames(tmp_path):
 def test_name_falls_back_to_the_token_when_the_listing_has_none():
     """Lever and Ashby listings carry no company name."""
     assert harvest.Probe(ats="lever", token="acme-corp").as_target().name == "Acme Corp"
+
+
+# --------------------------------------------------------------------------- #
+# Hacker News job posts
+# --------------------------------------------------------------------------- #
+
+
+@respx.mock
+async def test_hn_job_posts_become_named_careers_targets(client):
+    """The company is the title up to "(YC …)" or "is hiring"; text-only and
+    dead posts name no careers page and are dropped, as is one that fails."""
+    hn = harvest.HN_API
+    respx.get("https://hacker-news.firebaseio.com/robots.txt").respond(404)
+    respx.get(f"{hn}/jobstories.json").respond(json=[1, 2, 3, 4, 5])
+    items = {
+        1: {
+            "title": "9 Mothers (YC P26) Is Hiring in Austin, TX",
+            "url": "https://9mothers.com/careers",
+        },
+        2: {"title": "Acme is hiring ML engineers", "url": "https://jobs.ashbyhq.com/acme"},
+        3: {"title": "Textco (YC W25) Is Hiring", "text": "email us"},
+        4: {"title": "Deadco (YC S24) Is Hiring", "url": "https://dead.co", "dead": True},
+    }
+    for i, body in items.items():
+        respx.get(f"{hn}/item/{i}.json").respond(json=body)
+    respx.get(f"{hn}/item/5.json").respond(404)
+
+    async with client as c:
+        targets = await harvest.hn_hiring_targets(c)
+
+    assert [(t.name, t.careers_url, t.domain) for t in targets] == [
+        ("9 Mothers", "https://9mothers.com/careers", "9mothers.com"),
+        ("Acme", "https://jobs.ashbyhq.com/acme", None),  # a vendor host is no domain
+    ]

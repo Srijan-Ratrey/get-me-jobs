@@ -116,6 +116,7 @@ uv sync --extra dev              # install
 uv run jobhunter init            # create DB + companies.yaml/profile.yaml from the examples
 uv run jobhunter resolve --from list.csv   # discover each company's ATS from its careers page
 uv run jobhunter harvest --limit 300 --dry-run  # probe published ATS token lists for India hiring
+uv run jobhunter harvest --from-hn   # same, for the YC startups in Hacker News job posts
 uv run jobhunter scan            # fetch jobs from all targets
 uv run jobhunter score           # rescore jobs against profile.yaml
 uv run jobhunter recheck         # close FreeHire jobs FreeHire has since closed (before export)
