@@ -384,7 +384,15 @@ def append_targets(path: str | Path, targets: list[Target], *, note: str = "") -
     # reject every write to it.
     before = load_targets(target_path) if original else []
     existing = {t.name.strip().lower() for t in before}
-    fresh = [t for t in targets if t.name.strip().lower() not in existing]
+    fresh: list[Target] = []
+    for target in targets:
+        # Within the batch too: harvest probes an Ashby board under every casing
+        # it has a token for ("FlutterFlow", "flutterflow"), and all of them
+        # answer as the same board under the same name.
+        key = target.name.strip().lower()
+        if key not in existing:
+            existing.add(key)
+            fresh.append(target)
     if not fresh:
         return 0
 
