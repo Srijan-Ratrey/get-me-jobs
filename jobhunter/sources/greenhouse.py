@@ -20,9 +20,6 @@ BOARD_URL = "https://boards-api.greenhouse.io/v1/boards/{token}/jobs?content=tru
 class GreenhouseSource:
     name = "greenhouse"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         token = target.ats_token
         if not token:

@@ -20,9 +20,6 @@ POSTINGS_URL = "https://api.lever.co/v0/postings/{token}?mode=json"
 class LeverSource:
     name = "lever"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         token = target.ats_token
         if not token:

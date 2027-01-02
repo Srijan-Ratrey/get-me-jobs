@@ -19,9 +19,6 @@ BOARD_URL = "https://api.ashbyhq.com/posting-api/job-board/{token}?includeCompen
 class AshbySource:
     name = "ashby"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         token = target.ats_token
         if not token:

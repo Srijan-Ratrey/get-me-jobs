@@ -15,18 +15,10 @@ import respx
 from jobhunter.config import Target
 from jobhunter.http import SourceUnavailable
 from jobhunter.sources.freehire import FreeHireSource, _clean_url, _posted_at, _to_raw
+from jobhunter.sources.registry import resolve
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "freehire.json").read_text())
 SEARCH = "https://freehire.me/api/v1/jobs/search"
-
-
-@pytest.fixture
-def client(polite_client):
-    return polite_client()
-
-
-def allow_robots() -> None:
-    respx.get("https://freehire.me/robots.txt").respond(404)
 
 
 def target(**search) -> Target:
@@ -48,8 +40,8 @@ def page(rows, *, total=None, ignored=None) -> dict:
 
 
 @respx.mock
-async def test_maps_the_real_fixture(client):
-    allow_robots()
+async def test_maps_the_real_fixture(allow_robots, client):
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(200, json=FIXTURE)
     async with client as c:
         jobs = await FreeHireSource().fetch(c, target())
@@ -62,9 +54,9 @@ async def test_maps_the_real_fixture(client):
 
 
 @respx.mock
-async def test_provenance_names_the_originating_ats_not_freehire(client):
+async def test_provenance_names_the_originating_ats_not_freehire(allow_robots, client):
     """The export should say where the posting actually lives."""
-    allow_robots()
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(
         200,
         json=page(
@@ -138,14 +130,14 @@ def test_posted_at_falls_back_to_created_at_when_absent():
 
 
 @respx.mock
-async def test_an_ignored_filter_is_reported_loudly(client, caplog):
+async def test_an_ignored_filter_is_reported_loudly(allow_robots, client, caplog):
     """The API drops unknown filters instead of refusing them.
 
     Live proof: `categories=ml_ai` returned 22,233 rows (the whole India
     catalogue) while `category=ml_ai` returned 202. Both look like success, so
     silence here would mean scanning the wrong thing entirely.
     """
-    allow_robots()
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(200, json=page([], ignored=[{"param": "categories"}]))
     async with client as c:
         await FreeHireSource().fetch(c, target())
@@ -154,8 +146,8 @@ async def test_an_ignored_filter_is_reported_loudly(client, caplog):
 
 
 @respx.mock
-async def test_an_unknown_filter_is_dropped_before_it_is_sent(client, caplog):
-    allow_robots()
+async def test_an_unknown_filter_is_dropped_before_it_is_sent(allow_robots, client, caplog):
+    allow_robots("https://freehire.me")
     route = respx.get(url__startswith=SEARCH).respond(200, json=page([]))
     async with client as c:
         await FreeHireSource().fetch(c, target(categories="ml_ai", countries="in"))
@@ -172,9 +164,9 @@ async def test_an_unknown_filter_is_dropped_before_it_is_sent(client, caplog):
 
 
 @respx.mock
-async def test_aggregator_rows_are_dropped(client):
+async def test_aggregator_rows_are_dropped(allow_robots, client):
     """whatjobs rows are affiliate redirects; the candidate cannot apply there."""
-    allow_robots()
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(
         200,
         json=page(
@@ -200,9 +192,9 @@ async def test_aggregator_rows_are_dropped(client):
 
 
 @respx.mock
-async def test_the_apply_link_stands_in_when_the_url_is_withheld(client):
+async def test_the_apply_link_stands_in_when_the_url_is_withheld(allow_robots, client):
     """The shape the API has returned since 2026-11-30: `url` empty, `apply_url` set."""
-    allow_robots()
+    allow_robots("https://freehire.me")
     go = "https://freehire.me/api/v1/go/machine-learning-engineer-mlops-andor-tech-x5yksqqy?src=web"
     respx.get(url__startswith=SEARCH).respond(
         200,
@@ -227,8 +219,8 @@ async def test_the_apply_link_stands_in_when_the_url_is_withheld(client):
 
 
 @respx.mock
-async def test_a_row_without_a_url_or_title_is_skipped_not_fatal(client):
-    allow_robots()
+async def test_a_row_without_a_url_or_title_is_skipped_not_fatal(allow_robots, client):
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(
         200,
         json=page(
@@ -250,8 +242,8 @@ async def test_a_row_without_a_url_or_title_is_skipped_not_fatal(client):
 
 
 @respx.mock
-async def test_pagination_stops_on_a_short_page(client):
-    allow_robots()
+async def test_pagination_stops_on_a_short_page(allow_robots, client):
+    allow_robots("https://freehire.me")
 
     def rows(start, n):
         return [
@@ -271,9 +263,9 @@ async def test_pagination_stops_on_a_short_page(client):
 
 
 @respx.mock
-async def test_a_page_one_row_short_is_not_the_end(client):
+async def test_a_page_one_row_short_is_not_the_end(allow_robots, client):
     """A posting closing mid-paging shortened a page to 99 and ended the search."""
-    allow_robots()
+    allow_robots("https://freehire.me")
 
     def rows(start, n):
         return [
@@ -294,8 +286,8 @@ async def test_a_page_one_row_short_is_not_the_end(client):
 
 
 @respx.mock
-async def test_pagination_respects_the_page_cap(client, caplog):
-    allow_robots()
+async def test_pagination_respects_the_page_cap(allow_robots, client, caplog):
+    allow_robots("https://freehire.me")
     full = [
         {"title": f"R{i}", "company": "A", "source": "greenhouse", "url": f"https://x/{i}"}
         for i in range(100)
@@ -308,8 +300,8 @@ async def test_pagination_respects_the_page_cap(client, caplog):
 
 
 @respx.mock
-async def test_max_pages_is_not_sent_as_a_filter(client):
-    allow_robots()
+async def test_max_pages_is_not_sent_as_a_filter(allow_robots, client):
+    allow_robots("https://freehire.me")
     route = respx.get(url__startswith=SEARCH).respond(200, json=page([]))
     async with client as c:
         await FreeHireSource().fetch(c, target(category="ml_ai", max_pages=3))
@@ -322,21 +314,21 @@ async def test_max_pages_is_not_sent_as_a_filter(client):
 
 
 @respx.mock
-async def test_a_server_error_raises_source_unavailable(client):
+async def test_a_server_error_raises_source_unavailable(allow_robots, client):
     """One failing source must not end a scan; run_scan catches this."""
-    allow_robots()
+    allow_robots("https://freehire.me")
     respx.get(url__startswith=SEARCH).respond(500)
     async with client as c:
         with pytest.raises(SourceUnavailable):
             await FreeHireSource().fetch(c, target())
 
 
-def test_matches_only_its_own_targets():
-    source = FreeHireSource()
-    assert source.matches(Target(name="x", ats="freehire"))
-    assert source.matches(Target(name="x", ats="FreeHire"))
-    assert not source.matches(Target(name="x", ats="greenhouse"))
-    assert not source.matches(Target(name="x"))
+def test_the_registry_picks_freehire_by_its_ats_case_ignored():
+    assert isinstance(resolve(Target(name="x", ats="freehire")), FreeHireSource)
+    assert isinstance(resolve(Target(name="x", ats="FreeHire")), FreeHireSource)
+    assert not isinstance(resolve(Target(name="x", ats="greenhouse")), FreeHireSource)
+    assert resolve(Target(name="x")) is None
+    assert resolve(Target(name="x", ats="nosuchats")) is None
 
 
 def test_the_registry_dispatches_to_it():

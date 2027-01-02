@@ -30,27 +30,23 @@ from ..config import Target
 from ..http import PoliteClient, RobotsDisallowed, SourceUnavailable
 from ..matching.scorer import place_aliases, title_excluded
 from ..models import RawJob
-from .base import join_locations, normalize_text, warn_if_capped
+from .base import DetailBudget, join_locations, normalize_text
 
 log = logging.getLogger(__name__)
 
 JOB_ID = re.compile(r"/(\d+)/?$")
 MAX_PAGES = 200  # a runaway guard; startrow paging can loop on a misbehaving tenant
-DEFAULT_MAX_DETAILS = 50
 
 
 class SuccessFactorsSource:
     name = "successfactors"
-
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
 
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         origin = _origin(target.ats_token) or _origin(target.careers_url)
         if origin is None:
             raise SourceUnavailable(f"{target.name}: successfactors needs the career site's URL")
 
-        max_details = int(target.search.get("max_details", DEFAULT_MAX_DETAILS))
+        budget = DetailBudget(target)
         # "Remote" is a willingness, not a place: as a search it returns remote
         # roles worldwide. The scorer's location gate makes the same distinction.
         # Expanded with the scorer's aliases: a site that writes "Bangalore"
@@ -63,22 +59,14 @@ class SuccessFactorsSource:
             for job_id, (title, path) in (await _tiles(client, origin, place, target.name)).items():
                 tiles.setdefault(job_id, (title, path, place))
 
-        skip_titles = list(target.search.get("exclude_titles") or [])
-        described = target.search.get("described") or set()
         jobs: list[RawJob] = []
-        details = 0
         for job_id, (title, path, place) in tiles.items():
             url = urljoin(origin, path)
             page = None
-            if (
-                details < max_details
-                and job_id not in described
-                and not title_excluded(title, skip_titles)
-            ):
-                details += 1
+            if not title_excluded(title, budget.skip_titles) and budget.take(job_id):
                 page = await _page(client, url, target.name)
             jobs.append(_to_raw(job_id, title, url, page, place))
-        warn_if_capped(target.name, details, max_details)
+        budget.warn_if_spent()
         return jobs
 
 

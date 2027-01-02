@@ -7,7 +7,7 @@ from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 
-from sqlalchemy import create_engine, delete, func, inspect, select, text
+from sqlalchemy import Select, create_engine, delete, func, inspect, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from .config import Target, settings
@@ -233,6 +233,38 @@ def open_job_count(s: Session, company: str | None = None) -> int:
     if company is None:
         return s.scalar(q.where(Job.source.like("freehire%")))
     return s.scalar(q.join(Company).where(Company.name == company, Job.source.notlike("freehire%")))
+
+
+def unapplied_jobs(
+    *,
+    min_score: int | None = None,
+    include_closed: bool = False,
+    since: datetime | None = None,
+    posted_within: datetime | None = None,
+    company: str | None = None,
+) -> Select:
+    """(Job, Company) rows not applied to, best first: what `list` and `export` show.
+
+    ``since`` is when we first saw a posting, ``posted_within`` when the company
+    published it; ``company`` matches part of the name.
+    """
+    query = (
+        select(Job, Company)
+        .join(Company, Job.company_id == Company.id)
+        .where(Job.id.not_in(select(Application.job_id)))
+        .order_by(Job.fit_score.desc().nullslast(), Job.first_seen.desc())
+    )
+    if not include_closed:
+        query = query.where(Job.closed_at.is_(None))
+    if min_score:
+        query = query.where(Job.fit_score >= min_score)
+    if company:
+        query = query.where(Company.name.ilike(f"%{company}%"))
+    if since is not None:
+        query = query.where(Job.first_seen >= since)
+    if posted_within is not None:
+        query = query.where(Job.posted_at >= posted_within)
+    return query
 
 
 def described_postings(s: Session, sources: Iterable[str]) -> dict[str, set[str]]:

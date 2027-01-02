@@ -28,11 +28,7 @@ _SPACES = re.compile(r"[ \t ]+")
 class JobSource(Protocol):
     """One ATS or crawl strategy. Adding a new source should be ~40 lines."""
 
-    name: str
-
-    def matches(self, target: Target) -> bool:
-        """True if this adapter handles the target."""
-        ...
+    name: str  # the `ats:` value in companies.yaml that selects this adapter
 
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         """Fetch postings. Raises SourceUnavailable on a skippable failure."""
@@ -97,10 +93,41 @@ def parse_epoch_ms(value: int | float | None) -> datetime | None:
         return None
 
 
-def warn_if_capped(who: str, used: int, cap: int) -> None:
-    """The adapters that spend a request per description stop at a cap."""
-    if used >= cap:
-        log.warning("%s: fetched the %d-description cap; the rest have no description", who, cap)
+DEFAULT_MAX_DETAILS = 50
+
+
+class DetailBudget:
+    """Descriptions an adapter may still fetch, for those paying a request each.
+
+    Workday, Oracle and SuccessFactors list postings without descriptions. The
+    scan passes, through ``target.search``, which postings already have one
+    (``described``), the titles not worth a request (``exclude_titles``) and a
+    cap (``max_details``). Title matching stays with the adapter:
+    ``matching.scorer`` sits in this module's own layer.
+    """
+
+    def __init__(self, target: Target):
+        search = target.search or {}
+        self.who = target.name
+        self.cap = int(search.get("max_details", DEFAULT_MAX_DETAILS))
+        self.skip_titles: list[str] = list(search.get("exclude_titles") or [])
+        self.described = search.get("described") or set()
+        self.used = 0
+
+    def take(self, key: str) -> bool:
+        """Spend one fetch on ``key``, unless it is described already or the cap is hit."""
+        if self.used >= self.cap or key in self.described:
+            return False
+        self.used += 1
+        return True
+
+    def warn_if_spent(self) -> None:
+        if self.used >= self.cap:
+            log.warning(
+                "%s: fetched the %d-description cap; the rest have no description",
+                self.who,
+                self.cap,
+            )
 
 
 def join_locations(*values: str | None) -> str | None:

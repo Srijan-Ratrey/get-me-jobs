@@ -80,20 +80,12 @@ def collect_rows(
     """
     rows: list[dict] = []
     with db.session_scope() as session:
-        query = (
-            select(Job, Company)
-            .join(Company, Job.company_id == Company.id)
-            .where(Job.id.not_in(select(Application.job_id)))
-            .order_by(Job.fit_score.desc().nullslast(), Job.first_seen.desc())
+        query = db.unapplied_jobs(
+            min_score=min_score,
+            include_closed=include_closed,
+            since=since,
+            posted_within=posted_within,
         )
-        if not include_closed:
-            query = query.where(Job.closed_at.is_(None))
-        if min_score:
-            query = query.where(Job.fit_score >= min_score)
-        if since is not None:
-            query = query.where(Job.first_seen >= since)
-        if posted_within is not None:
-            query = query.where(Job.posted_at >= posted_within)
 
         # Applied to one posting of a role, the other cities' postings of it
         # collapse into a row that would only show it again.

@@ -34,7 +34,7 @@ from ..config import Target
 from ..http import PoliteClient, RobotsDisallowed, SourceUnavailable
 from ..matching.scorer import matches_location, title_excluded
 from ..models import RawJob
-from .base import html_to_text, join_locations, parse_iso, warn_if_capped
+from .base import DetailBudget, html_to_text, join_locations, parse_iso
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,6 @@ SEVERAL_PLACES = re.compile(r"^\d+ Locations?$")
 POSTED_DAYS_AGO = re.compile(r"Posted (\d+) Days? Ago")
 
 PAGE_SIZE = 20  # the endpoint rejects anything larger
-DEFAULT_MAX_DETAILS = 50
 
 
 @dataclass(frozen=True)
@@ -75,9 +74,6 @@ def parse_board(value: str | None) -> Board | None:
 class WorkdaySource:
     name = "workday"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         board = parse_board(target.ats_token) or parse_board(target.careers_url)
         if board is None:
@@ -90,24 +86,18 @@ class WorkdaySource:
             raise RobotsDisallowed(board.url)
 
         wanted = list(target.search.get("locations") or [])
-        skip_titles = list(target.search.get("exclude_titles") or [])
-        described = target.search.get("described") or set()
-        max_details = int(target.search.get("max_details", DEFAULT_MAX_DETAILS))
+        budget = DetailBudget(target)
 
         jobs: list[RawJob] = []
-        details = 0
         for posting in await _list(client, board, target.name, wanted):
             listed = posting.get("locationsText") or ""
             several = bool(SEVERAL_PLACES.match(listed))
             if wanted and not several and not matches_location(listed, False, wanted):
                 continue
             info = None
-            if (
-                details < max_details
-                and posting["externalPath"] not in described
-                and not title_excluded(posting["title"], skip_titles)
+            if not title_excluded(posting["title"], budget.skip_titles) and budget.take(
+                posting["externalPath"]
             ):
-                details += 1
                 info = await _detail(client, board, posting["externalPath"], target.name)
             if wanted and several and info and not _wanted_detail(info, wanted):
                 # The detail names the places, and none is wanted. Without a
@@ -116,7 +106,7 @@ class WorkdaySource:
                 continue
             jobs.append(_to_raw(board, posting, info))
 
-        warn_if_capped(target.name, details, max_details)
+        budget.warn_if_spent()
         return jobs
 
 

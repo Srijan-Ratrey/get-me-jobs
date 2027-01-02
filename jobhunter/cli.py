@@ -22,7 +22,7 @@ from . import export as export_module
 from . import harvest as harvest_module
 from .config import load_company_csv, load_profile, load_targets, settings
 from .matching.scorer import matches_location
-from .models import Application, Company, Job, Run
+from .models import Company, Job, Run
 
 app = typer.Typer(
     add_completion=False,
@@ -761,22 +761,13 @@ def list_jobs(
         console.print(f"[red]{exc}[/]")
         raise typer.Exit(1) from exc
     with db.session_scope() as session:
-        query = (
-            select(Job, Company)
-            .join(Company, Job.company_id == Company.id)
-            .where(Job.id.not_in(select(Application.job_id)))
-            .order_by(Job.fit_score.desc().nullslast(), Job.first_seen.desc())
+        query = db.unapplied_jobs(
+            min_score=min_score,
+            include_closed=include_closed,
+            since=since_at,
+            posted_within=posted_at,
+            company=company,
         )
-        if not include_closed:
-            query = query.where(Job.closed_at.is_(None))
-        if min_score:
-            query = query.where(Job.fit_score >= min_score)
-        if company:
-            query = query.where(Company.name.ilike(f"%{company}%"))
-        if since_at is not None:
-            query = query.where(Job.first_seen >= since_at)
-        if posted_at is not None:
-            query = query.where(Job.posted_at >= posted_at)
         rows = session.execute(query).all()
 
     if location:

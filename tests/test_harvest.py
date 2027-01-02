@@ -25,16 +25,6 @@ LV = "https://api.lever.co/v0/postings/{t}?mode=json"
 AB = "https://api.ashbyhq.com/posting-api/job-board/{t}"
 
 
-@pytest.fixture
-def client(polite_client):
-    return polite_client()
-
-
-def allow_robots(*origins: str) -> None:
-    for origin in origins:
-        respx.get(f"{origin}/robots.txt").respond(404)
-
-
 def greenhouse_body(locations: list[str], name: str = "Acme", title: str = "X") -> dict:
     return {
         "jobs": [
@@ -68,7 +58,7 @@ def ashby_body(locations: list[str]) -> dict:
 
 
 @respx.mock
-async def test_greenhouse_probe_counts_india_jobs_and_reads_the_company_name(client):
+async def test_greenhouse_probe_counts_india_jobs_and_reads_the_company_name(allow_robots, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="acme")).respond(
         200,
@@ -86,7 +76,7 @@ async def test_greenhouse_probe_counts_india_jobs_and_reads_the_company_name(cli
 
 
 @respx.mock
-async def test_lever_probe_reads_locations_from_categories(client):
+async def test_lever_probe_reads_locations_from_categories(allow_robots, client):
     allow_robots("https://api.lever.co")
     respx.get(LV.format(t="acme")).respond(200, json=lever_body(["Bangalore, Karnataka", "Berlin"]))
     async with client as c:
@@ -95,7 +85,7 @@ async def test_lever_probe_reads_locations_from_categories(client):
 
 
 @respx.mock
-async def test_ashby_probe_reads_location_and_secondary_locations(client):
+async def test_ashby_probe_reads_location_and_secondary_locations(allow_robots, client):
     allow_robots("https://api.ashbyhq.com")
     body = {
         "jobs": [
@@ -114,7 +104,7 @@ async def test_ashby_probe_reads_location_and_secondary_locations(client):
 
 
 @respx.mock
-async def test_a_dead_token_is_recorded_not_raised(client):
+async def test_a_dead_token_is_recorded_not_raised(allow_robots, client):
     """Most tokens in a crawled list are stale. That must not end the sweep."""
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="gone")).respond(404)
@@ -126,7 +116,7 @@ async def test_a_dead_token_is_recorded_not_raised(client):
 
 
 @respx.mock
-async def test_us_remote_boards_do_not_count_as_india_employers(client):
+async def test_us_remote_boards_do_not_count_as_india_employers(allow_robots, client):
     """The whole point of the sweep is India reach, so this must not leak."""
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="usonly")).respond(
@@ -142,7 +132,7 @@ async def test_us_remote_boards_do_not_count_as_india_employers(client):
 
 
 @respx.mock
-async def test_an_unanchored_remote_board_does_count(client):
+async def test_an_unanchored_remote_board_does_count(allow_robots, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="anywhere")).respond(
         200, json=greenhouse_body(["Remote", "Remote (Anywhere)"])
@@ -158,7 +148,7 @@ async def test_an_unanchored_remote_board_does_count(client):
 
 
 @respx.mock
-async def test_relevant_counts_only_india_roles_matching_the_profile(client):
+async def test_relevant_counts_only_india_roles_matching_the_profile(allow_robots, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="acme")).respond(
         200,
@@ -179,7 +169,7 @@ async def test_relevant_counts_only_india_roles_matching_the_profile(client):
 
 
 @respx.mock
-async def test_a_senior_ml_role_is_not_relevant(client):
+async def test_a_senior_ml_role_is_not_relevant(allow_robots, client):
     """Keeping a board for a role the scorer would hard-zero is pointless."""
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="acme")).respond(
@@ -200,7 +190,7 @@ async def test_a_senior_ml_role_is_not_relevant(client):
 
 
 @respx.mock
-async def test_relevance_is_skipped_without_a_profile(client):
+async def test_relevance_is_skipped_without_a_profile(allow_robots, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="acme")).respond(
         200, json=greenhouse_jobs([("Data Scientist", "Bengaluru")])
@@ -250,7 +240,7 @@ def test_worth_watching_is_a_union(relevant, india, kept, why):
 
 @respx.mock
 async def test_a_small_ai_startup_survives_where_a_big_employer_does_not(
-    companies_yaml, tmp_path, client
+    allow_robots, companies_yaml, tmp_path, client
 ):
     """The reason relevance exists.
 
@@ -300,7 +290,9 @@ def companies_yaml(tmp_path) -> Path:
 
 
 @respx.mock
-async def test_sweep_adds_india_boards_and_leaves_the_rest(companies_yaml, tmp_path, client):
+async def test_sweep_adds_india_boards_and_leaves_the_rest(
+    allow_robots, companies_yaml, tmp_path, client
+):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="hiring")).respond(
         200, json=greenhouse_body(["Bengaluru"], name="Hiring Co")
@@ -327,7 +319,9 @@ async def test_sweep_adds_india_boards_and_leaves_the_rest(companies_yaml, tmp_p
 
 
 @respx.mock
-async def test_already_tracked_tokens_are_not_reprobed(companies_yaml, tmp_path, client):
+async def test_already_tracked_tokens_are_not_reprobed(
+    allow_robots, companies_yaml, tmp_path, client
+):
     allow_robots("https://api.ashbyhq.com")
     route = respx.get(AB.format(t="sarvam")).respond(200, json=ashby_body(["Bengaluru"]))
 
@@ -345,7 +339,7 @@ async def test_already_tracked_tokens_are_not_reprobed(companies_yaml, tmp_path,
 
 
 @respx.mock
-async def test_dry_run_writes_nothing_at_all(companies_yaml, tmp_path, client):
+async def test_dry_run_writes_nothing_at_all(allow_robots, companies_yaml, tmp_path, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="hiring")).respond(
         200, json=greenhouse_body(["Bengaluru"], name="Hiring Co")
@@ -372,7 +366,7 @@ async def test_dry_run_writes_nothing_at_all(companies_yaml, tmp_path, client):
 
 
 @respx.mock
-async def test_min_india_jobs_filters_thin_boards(companies_yaml, tmp_path, client):
+async def test_min_india_jobs_filters_thin_boards(allow_robots, companies_yaml, tmp_path, client):
     allow_robots("https://boards-api.greenhouse.io")
     respx.get(GH.format(t="one")).respond(200, json=greenhouse_body(["Bengaluru"], name="One Role"))
     respx.get(GH.format(t="many")).respond(
@@ -394,7 +388,7 @@ async def test_min_india_jobs_filters_thin_boards(companies_yaml, tmp_path, clie
 
 
 @respx.mock
-async def test_limit_caps_the_sweep(companies_yaml, tmp_path, client):
+async def test_limit_caps_the_sweep(allow_robots, companies_yaml, tmp_path, client):
     allow_robots("https://boards-api.greenhouse.io")
     first = respx.get(GH.format(t="a")).respond(200, json=greenhouse_body(["Bengaluru"], name="A"))
     second = respx.get(GH.format(t="b")).respond(200, json=greenhouse_body(["Bengaluru"], name="B"))
@@ -417,7 +411,7 @@ async def test_limit_caps_the_sweep(companies_yaml, tmp_path, client):
 
 
 @respx.mock
-async def test_a_resumed_sweep_does_not_reprobe(companies_yaml, tmp_path, client):
+async def test_a_resumed_sweep_does_not_reprobe(allow_robots, companies_yaml, tmp_path, client):
     """A two-hour sweep will be interrupted. Restarting must not start over."""
     state = tmp_path / "state.jsonl"
     state.write_text(
@@ -495,11 +489,11 @@ def test_name_falls_back_to_the_token_when_the_listing_has_none():
 
 
 @respx.mock
-async def test_hn_job_posts_become_named_careers_targets(client):
+async def test_hn_job_posts_become_named_careers_targets(allow_robots, client):
     """The company is the title up to "(YC …)" or "is hiring"; text-only and
     dead posts name no careers page and are dropped, as is one that fails."""
     hn = harvest.HN_API
-    respx.get("https://hacker-news.firebaseio.com/robots.txt").respond(404)
+    allow_robots("https://hacker-news.firebaseio.com")
     respx.get(f"{hn}/jobstories.json").respond(json=[1, 2, 3, 4, 5])
     items = {
         1: {

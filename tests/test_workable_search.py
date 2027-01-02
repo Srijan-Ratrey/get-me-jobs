@@ -9,20 +9,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
 import respx
 
 from jobhunter.config import Target
 from jobhunter.sources.workable_search import SEARCH_URL, WorkableSearchSource
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "workable_search.json").read_text())
-
-
-@pytest.fixture
-def client(polite_client, monkeypatch):
-    # The real 10 s gap is PoliteClient's business, covered in test_http.py.
-    monkeypatch.setattr("jobhunter.http.HOST_MIN_INTERVAL", {})
-    return polite_client()
 
 
 def target(**search) -> Target:
@@ -34,8 +26,8 @@ def target(**search) -> Target:
 
 
 @respx.mock
-async def test_pages_follow_the_token_and_file_jobs_under_their_employers(client):
-    respx.get("https://jobs.workable.com/robots.txt").respond(404)
+async def test_pages_follow_the_token_and_file_jobs_under_their_employers(allow_robots, client):
+    allow_robots("https://jobs.workable.com")
     second = {"jobs": [dict(FIXTURE["jobs"][0], url="https://jobs.workable.com/view/x/y")]}
     route = respx.get(url__startswith=SEARCH_URL).mock(
         side_effect=[respx.MockResponse(200, json=FIXTURE), respx.MockResponse(200, json=second)]
@@ -58,9 +50,9 @@ async def test_pages_follow_the_token_and_file_jobs_under_their_employers(client
 
 
 @respx.mock
-async def test_an_unknown_filter_is_dropped_not_sent(client, caplog):
+async def test_an_unknown_filter_is_dropped_not_sent(allow_robots, client, caplog):
     """The endpoint ignores unknown keys and answers unfiltered, so catch typos here."""
-    respx.get("https://jobs.workable.com/robots.txt").respond(404)
+    allow_robots("https://jobs.workable.com")
     route = respx.get(url__startswith=SEARCH_URL).respond(200, json={"jobs": []})
 
     async with client as c:
@@ -71,8 +63,8 @@ async def test_an_unknown_filter_is_dropped_not_sent(client, caplog):
 
 
 @respx.mock
-async def test_the_page_cap_stops_paging_and_says_so(client, caplog):
-    respx.get("https://jobs.workable.com/robots.txt").respond(404)
+async def test_the_page_cap_stops_paging_and_says_so(allow_robots, client, caplog):
+    allow_robots("https://jobs.workable.com")
     route = respx.get(url__startswith=SEARCH_URL).respond(200, json=FIXTURE)
 
     async with client as c:

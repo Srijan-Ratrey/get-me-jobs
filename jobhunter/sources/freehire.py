@@ -75,9 +75,6 @@ class FreeHireSource:
     # found at those same companies.
     is_catalogue = True
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         search = dict(target.search or {})
         max_pages = int(search.pop("max_pages", DEFAULT_MAX_PAGES))

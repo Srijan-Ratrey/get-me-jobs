@@ -26,9 +26,6 @@ V3_URL = "https://apply.workable.com/api/v3/accounts/{token}/jobs"
 class WorkableSource:
     name = "workable"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         token = target.ats_token
         if not token:
