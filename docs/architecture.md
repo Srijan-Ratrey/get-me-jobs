@@ -17,7 +17,7 @@ L7  cli                     typer + rich. The only module allowed to print.
 L6  pipeline                run_scan / run_score / run_resolve / run_contacts
 L5  harvest   export   outreach.sender
 L4  sources.registry        outreach.policy
-L3  sources.{greenhouse,lever,ashby,workable,freehire,careers_page}
+L3  sources.{greenhouse,lever,ashby,workable,freehire,workable_search,careers_page}
     contacts.{finder,importer}       outreach.drafter   matching.gaps
 L2  sources.base   matching.scorer
     contacts.{scraper,patterns,verify}

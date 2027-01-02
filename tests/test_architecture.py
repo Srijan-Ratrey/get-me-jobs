@@ -36,6 +36,7 @@ LAYERS: dict[str, int] = {
     "sources.ashby": 3,
     "sources.workable": 3,
     "sources.freehire": 3,
+    "sources.workable_search": 3,
     "sources.workday": 3,
     "sources.oracle": 3,
     "sources.successfactors": 3,

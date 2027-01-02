@@ -612,3 +612,38 @@ appeared today and silently defeat `--posted-within`, so a flagged row falls bac
 
 Dedup is free: `compute_hash` excludes source and external_id, so a Greenhouse posting seen both
 directly and through FreeHire collapses to one row.
+
+## Workable job search — every Workable employer, one query
+
+`sources/workable_search.py`, `ats: workable_search`. The per-account adapter above needs a
+subdomain, and `jobs.workable.com` never shows one (not in the listing, the job page or the company
+page), so this reads the search as a catalogue, like FreeHire.
+
+```
+GET https://jobs.workable.com/api/v1/jobs?location=Bengaluru%2C+India&query=data+scientist
+GET ...&pageToken={nextPageToken}
+```
+
+```json
+{
+  "totalSize": 12,
+  "nextPageToken": "eyJ...",
+  "jobs": [{
+    "id": "667ba034-…", "title": "Technical Lead - Data Science & AI",
+    "description": "<h3>…", "requirementsSection": "<p>…",
+    "url": "https://jobs.workable.com/view/dDZvCSgwAi8V6QiGjvqdxa/…",
+    "locations": ["Bengaluru, Karnataka, India"], "workplace": "hybrid",
+    "created": "2026-12-18T05:44:34.771Z",
+    "company": {"title": "Euromonitor", "url": "https://jobs.workable.com/company/…"}
+  }]
+}
+```
+
+Twenty jobs a page; paging ends when `nextPageToken` is absent. `location`, `query` and `workplace`
+(`remote`, `hybrid`, `on_site`; India remote was 888 of 3,626 on 2027-01-02) are the known
+filters; the endpoint ignores anything else, `remote=true` included, and answers unfiltered. Description and
+requirements are joined, because the years of experience usually sit in the latter.
+
+**Throttling.** Reading all 818 Bengaluru jobs (41 pages) at 1/s got the IP a 429 that lasted
+minutes, on 2027-01-01. Hence the 10 s gap in `http.HOST_MIN_INTERVAL`, the 3-page default cap,
+and one target per keyword rather than one per city.
