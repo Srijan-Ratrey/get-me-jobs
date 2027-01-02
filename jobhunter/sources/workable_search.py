@@ -16,6 +16,10 @@ city's catalogue (Bengaluru alone is 41 pages):
       search:
         location: Bengaluru, India
         query: data scientist
+
+    - name: Workable (India remote, data scientist)
+      ats: workable_search
+      search: {location: India, workplace: remote, query: data scientist}
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ log = logging.getLogger(__name__)
 SEARCH_URL = "https://jobs.workable.com/api/v1/jobs"
 # Filters the endpoint reads. It ignores anything else and answers unfiltered, so
 # a misspelt key would look like success.
-KNOWN_PARAMS = frozenset({"location", "query"})
+KNOWN_PARAMS = frozenset({"location", "query", "workplace"})  # workplace: remote|hybrid|on_site
 DEFAULT_MAX_PAGES = 3  # 20 jobs a page; a keyword search is one or two
 
 

@@ -639,8 +639,9 @@ GET ...&pageToken={nextPageToken}
 }
 ```
 
-Twenty jobs a page; paging ends when `nextPageToken` is absent. `location` and `query` are the
-known filters; the endpoint ignores anything else and answers unfiltered. Description and
+Twenty jobs a page; paging ends when `nextPageToken` is absent. `location`, `query` and `workplace`
+(`remote`, `hybrid`, `on_site`; India remote was 888 of 3,626 on 2027-01-02) are the known
+filters; the endpoint ignores anything else, `remote=true` included, and answers unfiltered. Description and
 requirements are joined, because the years of experience usually sit in the latter.
 
 **Throttling.** Reading all 818 Bengaluru jobs (41 pages) at 1/s got the IP a 429 that lasted
