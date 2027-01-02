@@ -191,6 +191,20 @@ def test_append_skips_names_already_present(tmp_path):
     assert "WRONG" not in path.read_text()
 
 
+def test_append_skips_a_name_repeated_within_the_batch(tmp_path):
+    """Harvest found one Ashby board as "FlutterFlow" and "flutterflow" (2027-01-02)."""
+    from jobhunter.config import Target
+
+    path = tmp_path / "companies.yaml"
+    path.write_text(EXISTING)
+    batch = [
+        Target(name="Flutterflow", ats="ashby", ats_token="FlutterFlow"),
+        Target(name="Flutterflow", ats="ashby", ats_token="flutterflow"),
+    ]
+    assert append_targets(path, batch) == 1
+    assert [t.ats_token for t in load_targets(path)] == ["sarvam", "FlutterFlow"]
+
+
 def test_append_works_on_a_file_that_already_repeats_a_name(tmp_path):
     """A hand-edited file can list one name twice; that must not block appends."""
     from jobhunter.config import Target
