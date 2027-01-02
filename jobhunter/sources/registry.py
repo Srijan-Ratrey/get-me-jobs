@@ -55,11 +55,8 @@ CAREERS_PAGE = CareersPageSource()
 
 
 def resolve(target: Target) -> JobSource | None:
-    """Pick the adapter for a target by its declared `ats`."""
-    for adapter in ADAPTERS:
-        if adapter.matches(target):
-            return adapter
-    return None
+    """Pick the adapter for a target by its declared `ats`, case ignored."""
+    return BY_NAME.get((target.ats or "").lower())
 
 
 async def fetch_target(client: PoliteClient, target: Target) -> list[RawJob]:

@@ -34,9 +34,6 @@ TENANT_HOST = re.compile(r"^[\w-]+\.zohorecruit\.[a-z.]+$")
 class ZohoRecruitSource:
     name = "zoho_recruit"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         origin = _origin(target.ats_token) or _origin(target.careers_url)
         if origin is None:

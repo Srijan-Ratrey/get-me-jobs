@@ -75,13 +75,16 @@ def session(tmp_path):
 
 
 @pytest.fixture
-def polite_client(tmp_path):
+def polite_client(tmp_path, monkeypatch):
     """A PoliteClient wired for tests: no cache, no waiting, no backoff.
 
     Rate limiting and backoff are exercised deliberately in test_http.py; every
-    other test would only be made slow by them.
+    other test would only be made slow by them. That includes the per-host
+    gaps in HOST_MIN_INTERVAL.
     """
     from jobhunter.http import PoliteClient
+
+    monkeypatch.setattr("jobhunter.http.HOST_MIN_INTERVAL", {})
 
     def make(**overrides):
         options = {
@@ -95,6 +98,12 @@ def polite_client(tmp_path):
         return PoliteClient(**options)
 
     return make
+
+
+@pytest.fixture
+def client(polite_client):
+    """The default test client, for tests that need no overrides."""
+    return polite_client()
 
 
 @pytest.fixture

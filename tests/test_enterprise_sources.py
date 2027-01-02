@@ -592,3 +592,21 @@ def test_zoho_rejects_a_host_that_is_not_zoho():
         zoho_recruit._origin("https://acme.zohorecruit.in/jobs/Careers")
         == "https://acme.zohorecruit.in"
     )
+
+
+def test_detail_budget_spends_only_on_undescribed_postings_up_to_the_cap(caplog):
+    """The one rule Workday, Oracle and SuccessFactors share for description requests."""
+    from jobhunter.sources.base import DEFAULT_MAX_DETAILS, DetailBudget
+
+    budget = DetailBudget(
+        Target(
+            name="Acme",
+            search={"max_details": 2, "described": {"old"}, "exclude_titles": ["analyst"]},
+        )
+    )
+    assert budget.skip_titles == ["analyst"]
+    assert [budget.take(k) for k in ("old", "a", "b", "c")] == [False, True, True, False]
+    budget.warn_if_spent()
+    assert "2-description cap" in caplog.text
+
+    assert DetailBudget(Target(name="x")).cap == DEFAULT_MAX_DETAILS

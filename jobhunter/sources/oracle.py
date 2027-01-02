@@ -30,7 +30,7 @@ from ..config import Target
 from ..http import PoliteClient, RobotsDisallowed, SourceUnavailable
 from ..matching.scorer import matches_location, title_excluded
 from ..models import RawJob
-from .base import html_to_text, join_locations, join_parts, parse_iso, warn_if_capped
+from .base import DetailBudget, html_to_text, join_locations, join_parts, parse_iso
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,6 @@ DETAIL_QUERY = 'expand=all&onlyData=true&finder=ById;Id="{id}",siteNumber={site}
 API = "https://{host}/hcmRestApi/resources/latest"
 
 PAGE_SIZE = 25
-DEFAULT_MAX_DETAILS = 50
 
 
 @dataclass(frozen=True)
@@ -71,9 +70,6 @@ def parse_board(value: str | None) -> Board | None:
 class OracleSource:
     name = "oracle"
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         board = parse_board(target.ats_token) or parse_board(target.careers_url)
         if board is None:
@@ -85,25 +81,17 @@ class OracleSource:
             raise RobotsDisallowed(board.url)
 
         wanted = list(target.search.get("locations") or [])
-        skip_titles = list(target.search.get("exclude_titles") or [])
-        described = target.search.get("described") or set()
-        max_details = int(target.search.get("max_details", DEFAULT_MAX_DETAILS))
+        budget = DetailBudget(target)
 
         jobs: list[RawJob] = []
-        details = 0
         for req in await _list(client, board, target.name, wanted):
             if wanted and not matches_location(_places(req), _remote(req), wanted):
                 continue
             info = None
-            if (
-                details < max_details
-                and req["Id"] not in described
-                and not title_excluded(req["Title"], skip_titles)
-            ):
-                details += 1
+            if not title_excluded(req["Title"], budget.skip_titles) and budget.take(req["Id"]):
                 info = await _detail(client, board, req["Id"], target.name)
             jobs.append(_to_raw(board, req, info))
-        warn_if_capped(target.name, details, max_details)
+        budget.warn_if_spent()
         return jobs
 
 

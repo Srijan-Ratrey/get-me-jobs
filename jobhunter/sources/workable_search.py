@@ -49,9 +49,6 @@ class WorkableSearchSource:
     name = "workable_search"
     is_catalogue = True  # see FreeHireSource: file under employers, never close-stale
 
-    def matches(self, target: Target) -> bool:
-        return (target.ats or "").lower() == self.name
-
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]:
         search = dict(target.search or {})
         max_pages = int(search.pop("max_pages", DEFAULT_MAX_PAGES))

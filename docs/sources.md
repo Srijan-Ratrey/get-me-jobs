@@ -14,11 +14,14 @@ Every source implements the same protocol. Adding a new ATS should be ~40 lines.
 
 ```python
 class JobSource(Protocol):
-    name: str
+    name: str  # the `ats:` value that selects it; registry.resolve looks it up
 
-    def matches(self, target: Target) -> bool: ...
     async def fetch(self, client: PoliteClient, target: Target) -> list[RawJob]: ...
 ```
+
+Register the instance in `sources/registry.py`'s `ADAPTERS`. An adapter that spends one request
+per description uses `base.DetailBudget` for the cap, the already-described skip and the titles
+not worth a request.
 
 Rules for all adapters:
 
